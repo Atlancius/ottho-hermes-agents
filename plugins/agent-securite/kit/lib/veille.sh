@@ -79,10 +79,12 @@ veille_status() {
   need_conf
   local unit="ottho-agent-$AGENT-collect" at age
   echo "Agent      : $AGENT (profil $PROFILE, cible $KIND ${CONTAINER:-$HUSER})"
-  echo "Collecte   : $(systemctl is-active "$unit.timer" 2>/dev/null || echo absente) ; prochaine : $(systemctl list-timers "$unit.timer" --no-legend 2>/dev/null | awk '{print $1, $2}')"
+  echo "Collecte   : $(systemctl is-active "$unit.timer" 2>/dev/null || echo absente) ; prochaine : $(systemctl list-timers "$unit.timer" --no-legend 2>/dev/null | awk '{print $1, $2, $3}')"
   at="$(t_exec cat "$PHOME/inbox/collected_at" 2>/dev/null || echo 0)"
   age=$(( $(date -u +%s) - ${at:-0} ))
   echo "Instantané : $( [ "${at:-0}" -gt 0 ] && echo "il y a $((age / 60)) min" || echo "jamais collecté")"
   echo "Bot        : TELEGRAM_BOT_TOKEN $(secret_present TELEGRAM_BOT_TOKEN), TELEGRAM_ALLOWED_USERS $(secret_present TELEGRAM_ALLOWED_USERS)"
+  local gw; gw="$(gateway_states | tr '\n' ';' | sed 's/;$//; s/;/ ; /g')"
+  echo "Gateway    : ${gw:-aucune plateforme active (bot pas encore enregistré ?)}"
   echo "Tâches     :"; t_hermes cron list 2>/dev/null | sed 's/^/  /' || echo "  (hermes cron list indisponible)"
 }

@@ -6,7 +6,8 @@ Fusion (le reste du fichier est conservé) :
 - modèle (provider, default) si fourni ;
 - garde-fous non négociables : approvals smart, cron/single_query/unattended en deny, liste deny commune,
   politique smart de l'agent, masquage des secrets ;
-- toolsets désactivés et toolsets par plateforme de l'agent ;
+- toolsets désactivés (liste fixe + toolsets hors périmètre relevés dans la cible) et toolsets par plateforme ;
+- recherche d'outils de Hermes 1.0 (tools.tool_search.enabled), si fournie ;
 - plugins activés, plateformes activées ;
 - hook pre_tool_call de périmètre (fail_closed) et sa liste d'autorisation, si fourni.
 Écriture atomique (600). La sauvegarde horodatée est faite côté hôte avant l'appel.
@@ -74,6 +75,11 @@ ap["deny"] = deny
 section("security")["redact_secrets"] = True
 if spec.get("timezone"):
     cfg["timezone"] = spec["timezone"]
+
+# Hermes 1.0 : les outils d'une extension passent par défaut derrière la recherche d'outils (tool_search,
+# tool_describe, tool_call). « off » les présente directement au modèle (agent mail : ses 20 outils).
+if spec.get("tool_search"):
+    section("tool_search", section("tools"))["enabled"] = spec["tool_search"]
 
 plugins = section("plugins")
 enabled = [p for p in (plugins.get("enabled") or []) if isinstance(p, str)]

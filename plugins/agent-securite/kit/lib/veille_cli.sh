@@ -1,6 +1,7 @@
 # Ligne de commande commune des agents de veille (copie identique, source : shared/kit/lib/veille_cli.sh).
 # Chaque agent.sh définit avant de sourcer ce fichier :
 #   DEFAULT_PROFILE, PROFILE_DESC, COLLECT_CAL, VEILLE_MAX_AGE, SMART_POLICY, REASONING
+#   ALLOWED_TOOLSETS : seuls toolsets permis (tout autre, intégré ou d'extension, est coupé), défaut ci-dessous
 #   CRONS : lignes « nom|expression|script|prompt »
 #   CONF_KEYS : clés réglables par « agent.sh set clé=valeur »
 # shellcheck shell=bash
@@ -26,6 +27,7 @@ Agent Ottho « $AGENT » — commandes (en root sur le VPS) :
 EOF
 }
 
+# shellcheck disable=SC2034  # FORCE_SOUL est lu par install_soul (lib/common.sh)
 do_install() {
   local target="" profile="$DEFAULT_PROFILE" owner="" provider="" model="" tz="Europe/Paris"
   while [ $# -gt 0 ]; do
@@ -45,6 +47,7 @@ do_install() {
   [[ "$tz" =~ ^[A-Za-z]+(/[A-Za-z_+-]+){0,2}$ ]] || fail "Fuseau invalide : $tz"
   parse_target "$target"
   PROFILE="$profile"
+  soul_migrate
   conf_set "kind=$KIND" "container=$CONTAINER" "user=$HUSER" "home=$HROOT" "profile=$PROFILE" "timezone=$tz"
   [ -n "$owner" ] && conf_set "owner=$owner"
   [ -z "$(conf_get owner)" ] && conf_set "owner=ton humain"
@@ -52,17 +55,20 @@ do_install() {
   echo "== Profil Hermes"
   ensure_profile "$PROFILE" "$PROFILE_DESC"
   veille_install_files
-  local spec; spec="$(mktemp)"
-  python3 - "$spec" "$HROOT" "$PROFILE" "$provider" "$model" "$tz" "$SMART_POLICY" "$REASONING" "$PHOME" "$(t_python)" "$KIT/lib/deny.json" <<'PY'
+  local spec extra allowed="${ALLOWED_TOOLSETS:-web file skills todo memory session_search clarify}"
+  extra="$(toolsets_outside "$allowed" cli telegram cron | tr '\n' ' ')"
+  spec="$(mktemp)"
+  python3 - "$spec" "$HROOT" "$PROFILE" "$provider" "$model" "$tz" "$SMART_POLICY" "$REASONING" "$PHOME" "$(t_python)" "$KIT/lib/deny.json" "$extra" <<'PY'
 import json, sys
-out, home, profile, provider, model, tz, policy, effort, phome, py, deny = sys.argv[1:12]
+out, home, profile, provider, model, tz, policy, effort, phome, py, deny, extra = sys.argv[1:13]
+disabled = ["terminal", "code_execution", "browser", "vision", "video", "image_gen", "video_gen", "tts", "stt",
+            "x_search", "connections", "delegation", "cronjob", "computer_use", "desktop_ui", "kanban", "mobile_device", "a2a"]
 spec = {
     "hermes_home": home, "profile": profile, "timezone": tz, "smart_policy": policy,
     "reasoning_effort": effort, "max_turns": 60,
     "model": {"provider": provider, "model": model} if provider and model else {},
     "deny": json.load(open(deny)),
-    "disabled_toolsets": ["terminal", "code_execution", "browser", "vision", "video", "image_gen", "video_gen",
-                          "tts", "delegation", "cronjob", "computer_use", "desktop_ui", "kanban"],
+    "disabled_toolsets": disabled + [t for t in extra.split() if t not in disabled],
     "hook_command": f"{py} {phome}/hooks/ottho_perimeter.py",
     "platforms": ["telegram"],
 }
@@ -70,6 +76,8 @@ json.dump(spec, open(out, "w"))
 PY
   apply_profile "$spec"; : >"$spec"
   c_ok "Garde-fous : approbations smart, crons en refus, terminal coupé, écriture limitée à workspace/"
+  perimeter_check "$allowed" telegram cron \
+    || fail "Un toolset hors périmètre reste actif : relance install (rejouable) ; s'il persiste, hermes -p $PROFILE tools disable <nom>"
   install_soul "$KIT/templates/SOUL.md"
   echo "== Collecte (hôte, lecture seule)"
   VEILLE_MAX_AGE="$VEILLE_MAX_AGE" veille_push && c_ok "Instantané déposé dans $PHOME/inbox/"
@@ -124,7 +132,12 @@ veille_main() {
       echo "== Ce que l'agent recevra à sa prochaine tâche (sans modifier son état)"
       t_exec "$(t_python)" "$PHOME/scripts/watch.py" --full | head -80
       echo "== Tâches planifiées"; t_hermes cron list 2>/dev/null || c_warn "hermes cron list indisponible"
-      echo "== Bot : TELEGRAM_BOT_TOKEN $(secret_present TELEGRAM_BOT_TOKEN)" ;;
+      echo "== Bot : TELEGRAM_BOT_TOKEN $(secret_present TELEGRAM_BOT_TOKEN)"
+      echo "== Plateformes du profil (gateway)"; gateway_states | sed 's/^/  /'
+      echo "== Périmètre"
+      perimeter_check "${ALLOWED_TOOLSETS:-web file skills todo memory session_search clarify}" telegram cron \
+        || c_warn "Relance « install » pour couper ces outils (une mise à jour de Hermes a pu ajouter une extension)"
+      deny_check ;;
     status) need_root; veille_status ;;
     restart) need_root; need_conf; t_restart_gateway ;;
     logs) need_root; need_conf; t_logs "${1:-120}" ;;
