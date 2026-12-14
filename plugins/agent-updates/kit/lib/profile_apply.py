@@ -18,7 +18,28 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 
-import yaml
+try:  # PyYAML (cellule Ottho Hermes VPS), sinon ruamel.yaml : seul livré par les images Hermes 1.0 (officielle, Hostinger)
+    import yaml
+
+    def yaml_load(fh):
+        return yaml.safe_load(fh)
+
+    def yaml_dump(data, fh):
+        yaml.safe_dump(data, fh, sort_keys=False, allow_unicode=True, default_flow_style=False, width=4096)
+except ImportError:
+    from ruamel.yaml import YAML
+
+    _YAML = YAML(typ="safe", pure=True)
+    _YAML.default_flow_style = False
+    _YAML.allow_unicode = True
+    _YAML.width = 4096
+    _YAML.sort_base_mapping_type_on_output = False
+
+    def yaml_load(fh):
+        return _YAML.load(fh)
+
+    def yaml_dump(data, fh):
+        _YAML.dump(data, fh)
 
 spec = json.loads(sys.argv[1])
 home = os.path.join(spec["hermes_home"], "profiles", spec["profile"])
@@ -29,7 +50,7 @@ if not os.path.isdir(home):
 cfg = {}
 if os.path.exists(path):
     with open(path, encoding="utf-8") as fh:
-        cfg = yaml.safe_load(fh) or {}
+        cfg = yaml_load(fh) or {}
 
 
 def section(name, parent=None):
@@ -123,7 +144,7 @@ if hook_cmd:
 
 fd, tmp = tempfile.mkstemp(dir=home, prefix=".config.")
 with os.fdopen(fd, "w", encoding="utf-8") as fh:
-    yaml.safe_dump(cfg, fh, sort_keys=False, allow_unicode=True, default_flow_style=False, width=4096)
+    yaml_dump(cfg, fh)
 os.chmod(tmp, 0o600)
 os.replace(tmp, path)
 print(f"ok {path}")

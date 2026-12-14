@@ -61,10 +61,11 @@ t_exec_i() { # commande… (avec entrée standard)
 }
 t_hermes() { t_exec hermes -p "$PROFILE" "$@"; }
 
-t_python_find() { # interpréteur Python de Hermes (celui qui a pyyaml et les modules gateway)
+t_python_find() { # interpréteur Python de Hermes (celui qui lit le YAML et a les modules gateway)
   # Candidats : HERMES_PYTHON (images Docker 1.0), venv de l'image officielle, cible du lanceur « hermes » quand
   # c'est un script shell (image 1.0 : REAL=/opt/hermes/.venv/bin/hermes), puis l'en-tête #! du lanceur
-  # (installation native). Le premier qui importe yaml gagne.
+  # (installation native). Le premier qui importe PyYAML ou ruamel.yaml gagne (les images Hermes 1.0, officielle
+  # et Hostinger, ne livrent que ruamel.yaml).
   local bin cand real
   bin="$(t_exec sh -c 'command -v hermes' 2>/dev/null || true)"
   [ -n "$bin" ] || fail "Commande hermes introuvable dans la cible."
@@ -73,11 +74,12 @@ t_python_find() { # interpréteur Python de Hermes (celui qui a pyyaml et les mo
       "${real:+$(dirname "$real")/python}" \
       "$(t_exec head -1 "$(t_exec readlink -f "$bin" 2>/dev/null || echo "$bin")" 2>/dev/null | sed -n 's/^#!\s*//p' | awk '{print $1}' || true)"; do
     case "$cand" in */python*) ;; *) continue ;; esac
-    t_exec "$cand" -c 'import yaml' >/dev/null 2>&1 && { echo "$cand"; return; }
+    t_exec "$cand" -c "$YAML_PROBE" >/dev/null 2>&1 && { echo "$cand"; return; }
   done
-  t_exec python3 -c 'import yaml' >/dev/null 2>&1 && { echo python3; return; }
-  fail "Python de Hermes introuvable dans la cible (aucun interpréteur avec le module yaml)."
+  t_exec python3 -c "$YAML_PROBE" >/dev/null 2>&1 && { echo python3; return; }
+  fail "Python de Hermes introuvable dans la cible (aucun interpréteur avec PyYAML ou ruamel.yaml)."
 }
+YAML_PROBE='import importlib.util as u, sys; sys.exit(0 if u.find_spec("yaml") or u.find_spec("ruamel") else 1)'
 t_python() { [ -n "${T_PY:-}" ] && echo "$T_PY" || t_python_find; }
 
 t_write() { # chemin mode < contenu : écrit atomiquement dans la cible, propriétaire = utilisateur Hermes

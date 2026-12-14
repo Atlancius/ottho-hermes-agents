@@ -8,7 +8,13 @@ import threading
 from pathlib import Path
 from typing import Any
 
-import yaml
+try:  # PyYAML when present, else ruamel.yaml: the only YAML library shipped in Hermes 1.0 images (official, Hostinger)
+    from yaml import safe_load as _yaml_load
+except ImportError:
+    from ruamel.yaml import YAML as _RuamelYAML
+
+    def _yaml_load(text):
+        return _RuamelYAML(typ="safe", pure=True).load(text)
 
 from .imap_client import ImapSettings
 
@@ -80,7 +86,7 @@ def config() -> dict[str, Any]:
         mtime = None
     with _cache_lock:
         if _cache["data"] is None or _cache["mtime"] != mtime:
-            loaded = yaml.safe_load(path.read_text(encoding="utf-8")) if mtime is not None else {}
+            loaded = _yaml_load(path.read_text(encoding="utf-8")) if mtime is not None else {}
             _cache.update(mtime=mtime, data=_merge(DEFAULTS, loaded or {}))
         return _cache["data"]
 

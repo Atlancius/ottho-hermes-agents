@@ -431,6 +431,21 @@ class TestHermes1(unittest.TestCase):
         tools = load_mail_tools({})  # aucune surface, dans un processus de gateway inconnu : refus
         self.assertIn("surface non autorisée", tools._authorize("M4"))
 
+    @unittest.skipUnless(importlib.util.find_spec("ruamel"), "ruamel.yaml absent (présent dans les images Hermes 1.0)")
+    def test_ruamel_only_like_hermes_images(self):
+        # Les images Hermes 1.0 (officielle, Hostinger) n'ont que ruamel.yaml : profile_apply et le plugin mail
+        # doivent marcher sans PyYAML.
+        home = pathlib.Path(tempfile.mkdtemp())
+        prof = home / "profiles" / "updates"
+        prof.mkdir(parents=True)
+        (prof / "config.yaml").write_text("agent:\n  disabled_toolsets: [vision]\n", encoding="utf-8")
+        spec = json.dumps({"hermes_home": str(home), "profile": "updates", "disabled_toolsets": ["terminal"]})
+        code = ("import sys; sys.modules['yaml'] = None; sys.argv = ['profile_apply.py', sys.argv[1]]; "
+                f"exec(open({str(SHARED / 'profile_apply.py')!r}, encoding='utf-8').read())")
+        p = subprocess.run([sys.executable, "-c", code, spec], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("terminal", (prof / "config.yaml").read_text(encoding="utf-8"))
+
     def test_profile_apply_tool_search_and_disabled(self):
         home = pathlib.Path(tempfile.mkdtemp())
         prof = home / "profiles" / "mail"

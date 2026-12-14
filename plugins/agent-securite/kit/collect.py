@@ -200,10 +200,12 @@ def hermes_guardrails():
         return
     _, names = run(["docker", "ps", "--format", "{{.Names}}"])
     rows = []
-    script = ("import glob,os,yaml\n"
+    script = ("import glob,os\n"
+              "try:\n  from yaml import safe_load as load\n"
+              "except ImportError:\n  from ruamel.yaml import YAML\n  load=YAML(typ='safe',pure=True).load\n"
               "h=os.environ.get('HERMES_HOME') or '/opt/data'\n"
               "for p in sorted(glob.glob(h+'/profiles/*/config.yaml'))+[h+'/config.yaml']:\n"
-              "  try: c=yaml.safe_load(open(p)) or {}\n"
+              "  try: c=load(open(p)) or {}\n"
               "  except Exception: continue\n"
               "  a=c.get('approvals') or {}\n"
               "  n='racine' if p==h+'/config.yaml' else p.split('/')[-2]\n"
