@@ -48,7 +48,16 @@ _cache: dict[str, Any] = {"mtime": None, "data": None}
 _cache_lock = threading.Lock()
 
 
+# Installed by the kit in <profile>/plugins/mail-agent/: the profile is the plugin's own grandparent. Hermes 1.0 serves
+# every profile from one multiplexed gateway, and some callbacks (the end of a turn delivered after a restart) run
+# outside the profile's context: get_hermes_home() then names the default profile, whose .env has no Telegram token.
+_HERE = Path(__file__).resolve().parent
+_PLUGIN_HOME = _HERE.parent.parent if _HERE.parent.name == "plugins" else None
+
+
 def home() -> Path:
+    if _PLUGIN_HOME is not None:
+        return _PLUGIN_HOME
     try:
         from hermes_constants import get_hermes_home
         return Path(get_hermes_home())
@@ -161,10 +170,10 @@ _OWN_SECRETS = ("MAIL_AGENT_", "TELEGRAM_")
 def _profile_env_value(name: str) -> str:
     """Value of ``name`` in the profile's own ``.env`` (format written by the kit: bare, 'single' or "double" quotes).
 
-    Hermes 1.0 builds a platform's secret scope when that platform starts and reloads only the platform whose
-    variables changed: a Telegram token saved after the mailbox (``secret telegram`` after ``secret imap``) stays
-    out of the mail platform's scope until the gateway restarts, and every notification failed. Only the plugin's
-    own variables are read here, and only when the scope has nothing."""
+    Read first for the plugin's own variables. Hermes 1.0 builds a platform's secret scope when that platform starts
+    and reloads only the platform whose variables changed: a Telegram token saved after the mailbox (``secret
+    telegram`` after ``secret imap``) stayed out of the mail platform's scope, and a callback run outside any scope
+    would read the default profile's environment (another bot's token)."""
     if not name.startswith(_OWN_SECRETS):
         return ""
     try:
@@ -185,13 +194,15 @@ def _profile_env_value(name: str) -> str:
 
 
 def secret(name: str, default: str = "") -> str:
+    value = _profile_env_value(name)
+    if value:
+        return value
     try:
         from gateway.platforms._shared import get_scoped_secret
         value = get_scoped_secret(name, default)
     except Exception:
         value = os.environ.get(name, default)
-    value = str(value or "").strip()
-    return value or _profile_env_value(name) or str(default or "").strip()
+    return str(value or "").strip()
 
 
 def imap_settings() -> ImapSettings:

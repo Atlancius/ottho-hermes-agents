@@ -445,14 +445,27 @@ class TestHermes1(unittest.TestCase):
         self.assertEqual(cfg["tools"]["tool_search"]["enabled"], "off")
         self.assertEqual(cfg["agent"]["disabled_toolsets"], ["vision", "terminal", "mobile_device"])
 
-    def test_secret_from_profile_env_when_scope_is_stale(self):
-        # Hermes 1.0 : la portée de secrets de la plateforme mail est figée à son démarrage ; un jeton Telegram
-        # enregistré ensuite (secret telegram après secret imap) n'y est pas, et chaque notification échouait.
+    def test_home_is_the_profile_holding_the_plugin(self):
+        # Gateway multiplexée : un rappel hors contexte du profil ne doit pas lire la config ni le .env du profil
+        # par défaut. Le plugin installé dans <profil>/plugins/mail-agent/ connaît son profil.
+        prof = pathlib.Path(tempfile.mkdtemp()) / "profiles" / "mail"
+        shutil.copytree(self.PLUGIN, prof / "plugins" / "mail-agent")
+        load_mail_plugin(pathlib.Path(tempfile.mkdtemp()))  # doublures des modules Hermes ; HERMES_HOME ailleurs
+        pkg = types.ModuleType("mail_agent_installe")
+        pkg.__path__ = [str(prof / "plugins" / "mail-agent")]
+        sys.modules["mail_agent_installe"] = pkg
+        settings = importlib.import_module("mail_agent_installe.settings")
+        self.assertEqual(settings.home(), prof.resolve())
+
+    def test_secret_from_profile_env_first(self):
+        # Hermes 1.0 : la portée de secrets de la plateforme mail est figée à son démarrage (jeton Telegram absent),
+        # et un rappel hors portée lirait l'environnement du profil par défaut (le jeton d'un autre bot).
         home = pathlib.Path(tempfile.mkdtemp())
         (home / ".env").write_text("TELEGRAM_BOT_TOKEN='123456789:abc'\nTELEGRAM_HOME_CHANNEL=111\n"
                                    'MAIL_AGENT_PASSWORD="a\\\\b\\"c"\nAUTRE_CLE=secrete\n', encoding="utf-8")
         m = load_mail_plugin(home)
-        sys.modules["gateway.platforms._shared"].get_scoped_secret = lambda name, default="": default
+        sys.modules["gateway.platforms._shared"].get_scoped_secret = (
+            lambda name, default="": {"TELEGRAM_BOT_TOKEN": "999:jeton-du-profil-par-defaut", "AUTRE_CLE": ""}.get(name, default))
         s = m["settings"]
         self.assertEqual(s.secret("TELEGRAM_BOT_TOKEN"), "123456789:abc")
         self.assertEqual(s.owner_chat_id(), "111")
