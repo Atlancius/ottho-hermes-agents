@@ -155,13 +155,43 @@ def supplier_kinds() -> list[str]:
     return [str(item).strip() for item in raw if str(item).strip()]
 
 
+_OWN_SECRETS = ("MAIL_AGENT_", "TELEGRAM_")
+
+
+def _profile_env_value(name: str) -> str:
+    """Value of ``name`` in the profile's own ``.env`` (format written by the kit: bare, 'single' or "double" quotes).
+
+    Hermes 1.0 builds a platform's secret scope when that platform starts and reloads only the platform whose
+    variables changed: a Telegram token saved after the mailbox (``secret telegram`` after ``secret imap``) stays
+    out of the mail platform's scope until the gateway restarts, and every notification failed. Only the plugin's
+    own variables are read here, and only when the scope has nothing."""
+    if not name.startswith(_OWN_SECRETS):
+        return ""
+    try:
+        lines = (home() / ".env").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    for line in reversed(lines):
+        key, sep, value = line.strip().partition("=")
+        if not sep or key.strip() != name:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] == "'":
+            return value[1:-1]
+        if len(value) >= 2 and value[0] == value[-1] == '"':
+            return value[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+        return value
+    return ""
+
+
 def secret(name: str, default: str = "") -> str:
     try:
         from gateway.platforms._shared import get_scoped_secret
         value = get_scoped_secret(name, default)
     except Exception:
         value = os.environ.get(name, default)
-    return str(value or "").strip()
+    value = str(value or "").strip()
+    return value or _profile_env_value(name) or str(default or "").strip()
 
 
 def imap_settings() -> ImapSettings:

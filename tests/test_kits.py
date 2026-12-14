@@ -403,6 +403,20 @@ class TestHermes1(unittest.TestCase):
         self.assertEqual(cfg["tools"]["tool_search"]["enabled"], "off")
         self.assertEqual(cfg["agent"]["disabled_toolsets"], ["vision", "terminal", "mobile_device"])
 
+    def test_secret_from_profile_env_when_scope_is_stale(self):
+        # Hermes 1.0 : la portée de secrets de la plateforme mail est figée à son démarrage ; un jeton Telegram
+        # enregistré ensuite (secret telegram après secret imap) n'y est pas, et chaque notification échouait.
+        home = pathlib.Path(tempfile.mkdtemp())
+        (home / ".env").write_text("TELEGRAM_BOT_TOKEN='123456789:abc'\nTELEGRAM_HOME_CHANNEL=111\n"
+                                   'MAIL_AGENT_PASSWORD="a\\\\b\\"c"\nAUTRE_CLE=secrete\n', encoding="utf-8")
+        m = load_mail_plugin(home)
+        sys.modules["gateway.platforms._shared"].get_scoped_secret = lambda name, default="": default
+        s = m["settings"]
+        self.assertEqual(s.secret("TELEGRAM_BOT_TOKEN"), "123456789:abc")
+        self.assertEqual(s.owner_chat_id(), "111")
+        self.assertEqual(s.secret("MAIL_AGENT_PASSWORD"), 'a\\b"c')
+        self.assertEqual(s.secret("AUTRE_CLE"), "")  # seules les variables du plugin sont relues
+
     @unittest.skipUnless(BASH, "bash absent")
     def test_toolset_allowlist(self):
         sample = ("Built-in toolsets (telegram):\n  ✓ enabled  web  🔍 Web Search\n  ✗ disabled  terminal  💻 Terminal\n"

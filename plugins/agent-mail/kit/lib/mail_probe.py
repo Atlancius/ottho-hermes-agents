@@ -115,8 +115,10 @@ elif action == "folders":
     for n in names:
         print("  " + n)
     wanted = {str(v.get("folder") if isinstance(v, dict) else v) for v in (config().get("categories") or {}).values()}
-    lower = {n.casefold() for n in names}
-    missing = sorted(w for w in wanted if w and w.casefold() not in lower and w.upper() != "INBOX")
+    # Même résolution que le tri (nom complet ou court, préfixe « INBOX. » des hébergeurs mutualisés, séparateur).
+    m = load_plugin()
+    resolver = m.Mailbox(m.ImapSettings(host="", port=993, address="", password=""))
+    missing = sorted(w for w in wanted if w and w.upper() != "INBOX" and resolver.resolve_folder(w, folders) is None)
     print("Dossiers des catégories absents du serveur : " + (", ".join(missing) if missing else "aucun"))
 elif action == "validate":
     import yaml
