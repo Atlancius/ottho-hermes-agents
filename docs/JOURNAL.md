@@ -31,3 +31,10 @@
 
 - Relecture indépendante de `fix/hermes-v1` : shellcheck propre, `claude plugin validate --strict` vert (marketplace et trois plugins), gitleaks « no leaks found », versions 1.1.0 partout, aucun tiret cadratin ou demi-cadratin ajouté.
 - Trouvé : 4 tests en échec sur Windows sans `PYTHONUTF8` (ERR-018), corrigé ; 31 tests OK (3 sautés).
+
+## 2026-12-14 : publication de la version 1.1.0
+
+- Accord de l'auteur (« Oui, fusionne ») : PR #1 fusionnée par squash sur `main` (`2290f10`).
+- Vérifié après publication, dans des dossiers Claude Code et Codex vides : `marketplace add` puis installation des trois plugins depuis GitHub, tous en 1.1.0.
+- Fiches marketplace Academy `plugin-agent-mail-hermes`, `plugin-agent-updates-hermes`, `plugin-agent-securite-hermes` : prérequis passés à « Hermes Agent v1.0 ou plus récent, chez n'importe quel hébergeur », avec la consigne pour un élève déjà équipé (mettre le plugin à jour puis relancer l'installateur, rejouable, rien n'est effacé).
+- Reste : vrai bot Telegram, vraie boîte d'un fournisseur et vrai modèle sur un VPS d'essai ; installation native non testée.
