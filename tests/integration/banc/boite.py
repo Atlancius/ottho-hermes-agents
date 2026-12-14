@@ -2,15 +2,16 @@
   python3 boite.py dossiers                     crée « Clients et prospects » et « Newsletters » (dossiers existants de l'élève)
   python3 boite.py depose <prospect|newsletter> <n>
   python3 boite.py etat                         dossiers, nombre de mails, drapeaux et en-têtes utiles
-Mot de passe lu dans /root/banc-agents/imap-pass (jamais affiché)."""
+Boîte : BANC_COMPTE (défaut camille@example.com) ; mot de passe lu dans /root/banc-agents/imap-pass (jamais affiché)."""
 import email.utils
 import imaplib
+import os
 import socket
 import ssl
 import sys
 import time
 
-USER = "camille@example.com"
+USER = os.environ.get("BANC_COMPTE") or "camille@example.com"
 PASS = open("/root/banc-agents/imap-pass", encoding="utf-8").read().strip()
 
 

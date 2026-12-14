@@ -2,12 +2,15 @@
 # Bout en bout des trois agents, comme un élève : son PC (utilisateur pc, clone Linux du dépôt, fichiers aux droits de
 # Git) joint le VPS en SSH (utilisateur eleve, sudo sans mot de passe) ; les secrets sont tapés dans un pseudo-terminal.
 # Prérequis, en root sur le serveur d'essai : une cellule Hermes en service (CELL) et le banc (banc/banc_up.sh).
-#   REF=fix/hermes-v1 CELL=hermes-organisation bash e2e.sh [dépôt]       (journal : /root/banc-agents/logs/e2e-*.log)
-# Les profils créés gardent les noms par défaut (mail, updates, securite) ; rien n'est supprimé.
+#   REF=fix/hermes-v1 CELL=hermes-organisation [PREFIXE=f] [BANC_COMPTE=essai@example.com] bash e2e.sh [dépôt]
+# Journal : /root/banc-agents/logs/e2e-*.log. Profils aux noms par défaut (mail, updates, securite), préfixés par
+# PREFIXE sur un serveur d'essai qui les porte déjà ; boîte de test BANC_COMPTE (défaut camille@example.com).
+# Rien n'est supprimé : une campagne précédente est déplacée dans /root/banc-agents/corbeille.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="${1:-$(cd "$HERE/../.." && pwd)}"; REF="${REF:-HEAD}"; CELL="${CELL:-hermes-organisation}"
 B=/root/banc-agents; P=/home/pc/plugins/agents; W=/home/pc/travail
+PREFIXE="${PREFIXE:-}"; export BANC_COMPTE="${BANC_COMPTE:-camille@example.com}"
 LOG="$B/logs/e2e-$(date +%Y%m%dT%H%M%S).log"
 exec > >(tee "$LOG") 2>&1
 [ "$(id -u)" = 0 ] || { echo "En root." >&2; exit 1; }
@@ -27,7 +30,8 @@ install -m 600 -o eleve -g eleve /home/pc/.ssh/id_ed25519.pub /home/eleve/.ssh/a
 sudo -u pc ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new eleve@127.0.0.1 true && echo "SSH par clé : OK"
 
 step "Clone Linux du dépôt ($REF)"
-rm -rf "$P" "$W"
+install -d -m 700 "$B/corbeille"
+for d in "$P" "$W"; do [ -e "$d" ] && mv "$d" "$B/corbeille/$(basename "$d")-$(date +%s)"; done
 sudo -u pc git -c safe.directory='*' clone -q "$SRC" "$P" && sudo -u pc git -C "$P" -c advice.detachedHead=false checkout -q "$REF"
 sudo -u pc git -C "$P" log --oneline -1
 find "$P/plugins" -name '*.sh' -printf '%m %p\n' | sed "s#$P/##" | head -3
@@ -63,34 +67,32 @@ lanceur .ottho-agents/mail run detect
 
 for a in updates securite; do
   step "Agent $a : installation"
-  lanceur ".ottho-agents/$a" run install --target "docker:$CELL" --owner Camille --provider custom --model banc-modele
-  echo "rc=$?"
-  modele_du_banc "$a"
+  lanceur ".ottho-agents/$a" run install --target "docker:$CELL" --profile "$PREFIXE$a" --owner Camille --provider custom --model banc-modele
+  modele_du_banc "$PREFIXE$a"
   [ "$a" = securite ] && lanceur .ottho-agents/securite run set ssh_known_sources=203.0.113.7,2001:db8:1::/48
   step "Agent $a : bot Telegram (tapé par la personne)"
   tape "$a" secret telegram -- "$JETON" 111111111
   step "Agent $a : test"
   lanceur ".ottho-agents/$a" run test | head -120
   step "Agent $a : garde-fous dans la cellule (hook de périmètre, moniteur stable)"
-  bash "$HERE/check_profile.sh" "$CELL" "$a"
+  bash "$HERE/check_profile.sh" "$CELL" "$PREFIXE$a"
   step "Agent $a : tâche de veille lancée maintenant (collecte -> instantané -> moniteur -> agent)"
   : > "$B/logs/modele.jsonl"
-  id="$(H hermes -p "$a" cron list 2>/dev/null | grep -B1 -E "Name: +(etat-mises-a-jour|veille-securite)" | grep -oE '[0-9a-f]{12}' | head -1)"
-  H hermes -p "$a" cron run "$id" 2>&1 | tail -1
+  id="$(H hermes -p "$PREFIXE$a" cron list 2>/dev/null | grep -B1 -E "Name: +(etat-mises-a-jour|veille-securite)" | grep -oE '[0-9a-f]{12}' | head -1)"
+  H hermes -p "$PREFIXE$a" cron run "$id" 2>&1 | tail -1
   attend 240 chat/completions "$B/logs/modele.jsonl" && sleep 15
   grep chat/completions "$B/logs/modele.jsonl" | head -3 | cut -c1-900
-  H hermes -p "$a" cron runs "$id" 2>&1 | head -12
+  H hermes -p "$PREFIXE$a" cron runs "$id" 2>&1 | head -12
   step "Agent $a : état"
   lanceur ".ottho-agents/$a" run status
 done
 
 step "Agent mail : installation (serveur IMAP de test)"
-lanceur .ottho-agents/mail run install --target "docker:$CELL" --imap-host imap.banc.test --owner Camille --provider custom --model banc-modele
-echo "rc=$?"
-modele_du_banc mail
+lanceur .ottho-agents/mail run install --target "docker:$CELL" --profile "${PREFIXE}mail" --imap-host imap.banc.test --owner Camille --provider custom --model banc-modele
+modele_du_banc "${PREFIXE}mail"
 python3 "$HERE/banc/boite.py" dossiers
 step "Agent mail : accès IMAP puis bot (tapés par la personne)"
-tape mail secret imap -- camille@example.com @imap-pass
+tape mail secret imap -- "$BANC_COMPTE" @imap-pass
 tape mail secret telegram -- "$JETON" 111111111
 step "Agent mail : test"
 lanceur .ottho-agents/mail run test
@@ -114,7 +116,7 @@ mail_tour newsletter 3
 tail -n 1 "$B/logs/telegram.jsonl"
 python3 "$HERE/banc/boite.py" etat
 step "Agent mail : fiches"
-H sh -c 'for f in /opt/data/profiles/mail/mail-agent/records/*.json; do python3 -c "import json,sys; r=json.load(open(sys.argv[1])); d=r.get(\"decision\") or {}; print(r[\"ref\"], r.get(\"mode\"), r.get(\"status\"), d.get(\"category\"), d.get(\"folder\"), \"réponse\" if d.get(\"needs_reply\") else \"-\", \"brouillon\" if (r.get(\"draft\") or {}).get(\"saved\") else \"-\", r.get(\"notify_reason\") or \"-\", \"notifié\" if r.get(\"notified\") else \"-\")" "$f"; done'
+H sh -c 'for f in /opt/data/profiles/'"${PREFIXE}"'mail/mail-agent/records/*.json; do python3 -c "import json,sys; r=json.load(open(sys.argv[1])); d=r.get(\"decision\") or {}; print(r[\"ref\"], r.get(\"mode\"), r.get(\"status\"), d.get(\"category\"), d.get(\"folder\"), \"réponse\" if d.get(\"needs_reply\") else \"-\", \"brouillon\" if (r.get(\"draft\") or {}).get(\"saved\") else \"-\", r.get(\"notify_reason\") or \"-\", \"notifié\" if r.get(\"notified\") else \"-\")" "$f"; done'
 lanceur .ottho-agents/mail run status
 step "Fin"
 echo "Journal : $LOG"

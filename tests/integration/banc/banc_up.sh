@@ -6,7 +6,7 @@
 #   banc-telegram  faux serveur de l'API Bot Telegram (journalise sendMessage), alias api.telegram.org dans le réseau
 #                  de la cellule, et 127.0.0.1:443 pour l'hôte (contrôle du jeton par « secret telegram »)
 # L'autorité de certification du banc est ajoutée à la cellule (couche du conteneur, perdue s'il est recréé) et à
-# l'hôte ; banc_down.sh retire tout. Mot de passe IMAP généré dans /root/banc-agents/imap-pass (600), jamais affiché.
+# l'hôte ; banc_down.sh retire tout. Boîtes camille@, essai@ et academie@example.com, mot de passe généré dans /root/banc-agents/imap-pass (600), jamais affiché.
 #   CELL=hermes-organisation bash banc_up.sh
 set -eu
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -30,7 +30,9 @@ for n in imap.banc.test api.telegram.org; do
 done
 chmod 644 ./*.crt ./*.key
 [ -f "$B/imap-pass" ] || { python3 -c 'import secrets; print(secrets.token_urlsafe(18))' > "$B/imap-pass"; chmod 600 "$B/imap-pass"; }
-printf 'camille@example.com:{PLAIN}%s\n' "$(cat "$B/imap-pass")" > "$B/imap/users"; chmod 644 "$B/imap/users"
+# Trois boîtes de test (même mot de passe) : une par campagne, pour que deux agents ne trient jamais la même boîte.
+for compte in camille@example.com essai@example.com academie@example.com; do printf '%s:{PLAIN}%s\n' "$compte" "$(cat "$B/imap-pass")"; done > "$B/imap/users"
+chmod 644 "$B/imap/users"
 docker build -q -t banc-imap:1 -f "$B/Dockerfile.imap" "$B" >/dev/null
 IMG="$(docker inspect -f '{{.Config.Image}}' "$CELL")"   # Python de l'image Hermes : rien à télécharger
 docker rm -f banc-imap banc-modele banc-telegram >/dev/null 2>&1 || true
