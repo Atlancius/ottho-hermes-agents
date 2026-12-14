@@ -1,5 +1,5 @@
 name: mail-agent
-version: 1.0.0
+version: 1.1.0
 description: "Agent mail Ottho : déclenchement IMAP IDLE, tri dans tes dossiers, brouillons de réponse. N'envoie jamais de mail."
 author: Ottho Academy
 kind: standalone

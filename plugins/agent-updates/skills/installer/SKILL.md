@@ -58,7 +58,7 @@ Une ligne `KO` arrête tout : explique, corrige, relance (rejouable). Si la cré
 bash .ottho-agents/updates run test
 ```
 
-Attendu : instantané collecté et affiché (ce que l'agent recevra), deux tâches listées, bot présent. Vraie preuve : elle écrit au bot « qu'est-ce qui attend une mise à jour ? » et reçoit une réponse appuyée sur l'instantané. La première tâche du matin fera un bilan complet (premier instantané), les suivantes seront silencieuses tant que rien ne change.
+Attendu : instantané collecté et affiché (ce que l'agent recevra), deux tâches listées, bot présent, `telegram connected` dans les plateformes, `Outils actifs (telegram)` et `(cron)` limités à `web file skills todo memory session_search clarify`, `Liste deny active`. Vraie preuve : elle écrit au bot « qu'est-ce qui attend une mise à jour ? » et reçoit une réponse appuyée sur l'instantané. La première tâche du matin fera un bilan complet (premier instantané), les suivantes seront silencieuses tant que rien ne change.
 
 ## Fin
 

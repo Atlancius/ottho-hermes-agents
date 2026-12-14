@@ -8,8 +8,13 @@ X() { docker exec -u hermes -e HERMES_HOME=/opt/data "$C" "$@"; }
 Xi() { docker exec -i -u hermes -e HERMES_HOME=/opt/data "$C" "$@"; }
 echo "python de Hermes : $PY"
 X "$PY" -c "
-import yaml, json
-c = yaml.safe_load(open('$P/config.yaml'))
+import json
+try:
+    from yaml import safe_load as load
+except ImportError:
+    from ruamel.yaml import YAML
+    load = YAML(typ='safe', pure=True).load
+c = load(open('$P/config.yaml'))
 a = c['approvals']
 print('approvals', a['mode'], a['cron_mode'], a.get('single_query_mode'), 'deny:', len(a['deny']))
 print('hook', json.dumps(c['hooks']['pre_tool_call'][0]))

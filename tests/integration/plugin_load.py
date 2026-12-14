@@ -19,7 +19,7 @@ needed = {
     "gateway.platforms.base": ["BasePlatformAdapter", "SendResult"],
     "gateway.platforms.event": ["MessageEvent", "MessageType", "ProcessingOutcome"],
     "gateway.platforms.helpers": ["cancel_task"],
-    "gateway.session_context": ["get_session_env", "session_context_engaged"],
+    "gateway.session_context": ["get_session_env"],  # session_context_engaged : lu en option, hors API publiée
     "tools.registry": ["tool_error", "tool_result"],
     "hermes_constants": ["get_hermes_home"],
 }

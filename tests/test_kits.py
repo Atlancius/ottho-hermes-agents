@@ -19,7 +19,7 @@ BASH = shutil.which("bash")
 
 
 def run_py(script, *args, stdin="", cwd=None):
-    return subprocess.run([sys.executable, str(script), *args], input=stdin, capture_output=True, text=True,
+    return subprocess.run([sys.executable, str(script), *args], input=stdin, capture_output=True, text=True, encoding="utf-8",
                           cwd=cwd, env={**os.environ, "PYTHONUTF8": "1"})
 
 
@@ -307,6 +307,205 @@ class TestMailPlugin(unittest.TestCase):
         self.assertIn("aucun secret", p.stderr)
         p = run_py(probe, "validate", str(self.home), stdin="mode: live\nimap: {host: ''}\ncategories: {}\n")
         self.assertNotEqual(p.returncode, 0)
+
+
+INVISIBLE = re.compile("[​-‏‪-‮⁦-⁩﻿]")
+# Modules Hermes que le plugin mail importe, tous dans l'API publiée de Hermes 1.0 (hermes_cli/data/plugin_api.json) :
+# « module » autorise le module, « module:Nom » un seul nom.
+PUBLIC_API = {"gateway.config", "gateway.platforms._shared", "gateway.platforms.base", "gateway.platforms.event",
+              "gateway.platforms.helpers", "gateway.session_context:get_session_env", "tools.registry", "hermes_constants"}
+HERMES_TOP = {"gateway", "tools", "hermes_constants", "hermes_cli", "hermes_state", "agent", "approval", "cron"}
+
+
+def load_mail_tools(env):
+    """Importe tools.py du plugin mail avec une doublure de gateway.session_context réduite à l'API publiée."""
+    sc = types.ModuleType("gateway.session_context")
+    sc.get_session_env = lambda name, default="": env.get(name, default)
+    sys.modules["gateway.session_context"] = sc
+    return importlib.import_module("ottho_mail_test.tools")
+
+
+class TestHermes1(unittest.TestCase):
+    """Compatibilité Hermes 1.0 : admission des événements, API publiée, outils visibles, périmètre."""
+    PLUGIN = PLUGINS / "agent-mail" / "kit" / "plugin"
+
+    def test_no_adapter_metadata(self):
+        # Hermes 1.0 refuse tout événement d'adaptateur portant des metadata (hors WhatsApp) :
+        # « Native admission refused: invalid_params (metadata) », et l'agent ne tourne jamais.
+        import ast
+        tree = ast.parse((self.PLUGIN / "adapter.py").read_text(encoding="utf-8"))
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "MessageEvent"]
+        self.assertTrue(calls)
+        for call in calls:
+            self.assertNotIn("metadata", [k.arg for k in call.keywords])
+
+    def test_only_published_hermes_imports(self):
+        import ast
+        for py in self.PLUGIN.glob("*.py"):
+            for node in ast.walk(ast.parse(py.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.ImportFrom) and not node.level and node.module.split(".")[0] in HERMES_TOP:
+                    for alias in node.names:
+                        self.assertTrue(node.module in PUBLIC_API or f"{node.module}:{alias.name}" in PUBLIC_API,
+                                        f"{py.name}: {node.module}.{alias.name} hors API publiée")
+                elif isinstance(node, ast.Import):
+                    for alias in node.names:
+                        self.assertNotIn(alias.name.split(".")[0], HERMES_TOP, f"{py.name}: import {alias.name}")
+
+    def test_no_invisible_unicode(self):
+        # « security scan caution: invisible_unicode » de hermes plugins validate
+        for f in self.PLUGIN.iterdir():
+            if f.is_file():
+                self.assertIsNone(INVISIBLE.search(f.read_text(encoding="utf-8")), f.name)
+
+    def test_ref_from_chat_id_or_message_id(self):
+        home = pathlib.Path(tempfile.mkdtemp())
+        load_mail_plugin(home)
+        stub = {"gateway.config": ["Platform", "PlatformConfig"], "gateway.platforms.base": ["BasePlatformAdapter", "SendResult"],
+                "gateway.platforms.event": ["MessageEvent", "MessageType", "ProcessingOutcome"],
+                "gateway.platforms.helpers": ["cancel_task"]}
+        for mod, names in stub.items():
+            m = types.ModuleType(mod)
+            for n in names:
+                setattr(m, n, type(n, (), {}))
+            sys.modules[mod] = m
+        load_mail_tools({})
+        adapter = importlib.import_module("ottho_mail_test.adapter").MailInboxAdapter
+        ev = lambda chat, mid: types.SimpleNamespace(source=types.SimpleNamespace(chat_id=chat), message_id=mid)
+        self.assertEqual(adapter._ref_of(ev("mail:M12", "x")), "M12")
+        self.assertEqual(adapter._ref_of(ev("", "M5")), "M5")
+        self.assertIsNone(adapter._ref_of(ev("12345", "pas-une-ref")))
+
+    def test_deferred_turn_notifies_after_the_agent(self):
+        # Hermes 1.0, juste après une relance : la gateway accepte le tour et le fait tourner un peu plus tard ;
+        # on_processing_complete(SUCCESS) arrive avant l'agent. Aucune notification « non trié » prématurée :
+        # le mail est réglé à la réponse finale de l'agent.
+        import asyncio
+        import enum
+        home = pathlib.Path(tempfile.mkdtemp())
+        load_mail_plugin(home)
+        base = types.ModuleType("gateway.platforms.base")
+        base.BasePlatformAdapter = type("BasePlatformAdapter", (), {"__init__": lambda self, *a, **k: None})
+        base.SendResult = lambda **k: types.SimpleNamespace(**k)
+        event = types.ModuleType("gateway.platforms.event")
+        event.MessageEvent, event.MessageType = object, types.SimpleNamespace(TEXT="text")
+        event.ProcessingOutcome = enum.Enum("ProcessingOutcome", "SUCCESS FAILURE CANCELLED")
+        config = types.ModuleType("gateway.config")
+        config.Platform, config.PlatformConfig = (lambda name: name), object
+        helpers = types.ModuleType("gateway.platforms.helpers")
+        helpers.cancel_task = None
+        sys.modules.update({"gateway.platforms.base": base, "gateway.platforms.event": event,
+                            "gateway.config": config, "gateway.platforms.helpers": helpers})
+        for name in ("ottho_mail_test.adapter", "ottho_mail_test.tools"):
+            sys.modules.pop(name, None)
+        load_mail_tools({})
+        mod = importlib.import_module("ottho_mail_test.adapter")
+        sent = []
+        mod.notify.send_owner = lambda text: sent.append(text) or True
+        adapter = mod.MailInboxAdapter(None)
+        store = mod.tools.store()
+        store.put({"ref": "M5", "status": "processing", "subject": "Devis", "from": "client@example.com"})
+        adapter._inflight["M5"] = 0.0
+        ev = types.SimpleNamespace(source=types.SimpleNamespace(chat_id="mail:M5"), message_id="M5")
+        asyncio.run(adapter.on_processing_complete(ev, event.ProcessingOutcome.SUCCESS))
+        self.assertEqual(sent, [])
+        self.assertIn("M5", adapter._inflight)
+        store.update("M5", decision={"category": "clients", "needs_reply": True, "summary": "devis"})
+        asyncio.run(adapter.send("mail:M5", "Prospect classé."))
+        self.assertEqual(len(sent), 1)
+        self.assertIn("Résumé : devis", sent[0])
+        self.assertEqual(store.get("M5")["status"], "done")
+        asyncio.run(adapter.on_processing_complete(ev, event.ProcessingOutcome.SUCCESS))  # fin tardive : ignorée
+        self.assertEqual(len(sent), 1)
+
+    def test_surface_with_public_api_only(self):
+        home = pathlib.Path(tempfile.mkdtemp())
+        load_mail_plugin(home)
+        sys.modules.pop("ottho_mail_test.tools", None)
+        tools = load_mail_tools({"HERMES_SESSION_PLATFORM": "mail_inbox", "HERMES_SESSION_CHAT_ID": "mail:M3"})
+        self.assertIsNone(tools._authorize("M3"))
+        self.assertIn("seul ce mail", tools._authorize("M4"))
+        sys.modules.pop("ottho_mail_test.tools", None)
+        tools = load_mail_tools({"HERMES_SESSION_SOURCE": "cli"})
+        self.assertIsNone(tools._authorize("M4"))
+        sys.modules.pop("ottho_mail_test.tools", None)
+        tools = load_mail_tools({})  # aucune surface, dans un processus de gateway inconnu : refus
+        self.assertIn("surface non autorisée", tools._authorize("M4"))
+
+    @unittest.skipUnless(importlib.util.find_spec("ruamel"), "ruamel.yaml absent (présent dans les images Hermes 1.0)")
+    def test_ruamel_only_like_hermes_images(self):
+        # Les images Hermes 1.0 (officielle, Hostinger) n'ont que ruamel.yaml : profile_apply et le plugin mail
+        # doivent marcher sans PyYAML.
+        home = pathlib.Path(tempfile.mkdtemp())
+        prof = home / "profiles" / "updates"
+        prof.mkdir(parents=True)
+        (prof / "config.yaml").write_text("agent:\n  disabled_toolsets: [vision]\n", encoding="utf-8")
+        spec = json.dumps({"hermes_home": str(home), "profile": "updates", "disabled_toolsets": ["terminal"]})
+        code = ("import sys; sys.modules['yaml'] = None; sys.argv = ['profile_apply.py', sys.argv[1]]; "
+                f"exec(open({str(SHARED / 'profile_apply.py')!r}, encoding='utf-8').read())")
+        p = subprocess.run([sys.executable, "-c", code, spec], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("terminal", (prof / "config.yaml").read_text(encoding="utf-8"))
+
+    def test_profile_apply_tool_search_and_disabled(self):
+        home = pathlib.Path(tempfile.mkdtemp())
+        prof = home / "profiles" / "mail"
+        prof.mkdir(parents=True)
+        (prof / "config.yaml").write_text("agent:\n  disabled_toolsets: [vision]\n", encoding="utf-8")
+        spec = {"hermes_home": str(home), "profile": "mail", "tool_search": "off",
+                "disabled_toolsets": ["terminal", "mobile_device"]}
+        p = run_py(SHARED / "profile_apply.py", json.dumps(spec))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        import yaml
+        cfg = yaml.safe_load((prof / "config.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["tools"]["tool_search"]["enabled"], "off")
+        self.assertEqual(cfg["agent"]["disabled_toolsets"], ["vision", "terminal", "mobile_device"])
+
+    def test_home_is_the_profile_holding_the_plugin(self):
+        # Gateway multiplexée : un rappel hors contexte du profil ne doit pas lire la config ni le .env du profil
+        # par défaut. Le plugin installé dans <profil>/plugins/mail-agent/ connaît son profil.
+        prof = pathlib.Path(tempfile.mkdtemp()) / "profiles" / "mail"
+        shutil.copytree(self.PLUGIN, prof / "plugins" / "mail-agent")
+        load_mail_plugin(pathlib.Path(tempfile.mkdtemp()))  # doublures des modules Hermes ; HERMES_HOME ailleurs
+        pkg = types.ModuleType("mail_agent_installe")
+        pkg.__path__ = [str(prof / "plugins" / "mail-agent")]
+        sys.modules["mail_agent_installe"] = pkg
+        settings = importlib.import_module("mail_agent_installe.settings")
+        self.assertEqual(settings.home(), prof.resolve())
+
+    def test_secret_from_profile_env_first(self):
+        # Hermes 1.0 : la portée de secrets de la plateforme mail est figée à son démarrage (jeton Telegram absent),
+        # et un rappel hors portée lirait l'environnement du profil par défaut (le jeton d'un autre bot).
+        home = pathlib.Path(tempfile.mkdtemp())
+        (home / ".env").write_text("TELEGRAM_BOT_TOKEN='123456789:abc'\nTELEGRAM_HOME_CHANNEL=111\n"
+                                   'MAIL_AGENT_PASSWORD="a\\\\b\\"c"\nAUTRE_CLE=secrete\n', encoding="utf-8")
+        m = load_mail_plugin(home)
+        sys.modules["gateway.platforms._shared"].get_scoped_secret = (
+            lambda name, default="": {"TELEGRAM_BOT_TOKEN": "999:jeton-du-profil-par-defaut", "AUTRE_CLE": ""}.get(name, default))
+        s = m["settings"]
+        self.assertEqual(s.secret("TELEGRAM_BOT_TOKEN"), "123456789:abc")
+        self.assertEqual(s.owner_chat_id(), "111")
+        self.assertEqual(s.secret("MAIL_AGENT_PASSWORD"), 'a\\b"c')
+        self.assertEqual(s.secret("AUTRE_CLE"), "")  # seules les variables du plugin sont relues
+
+    @unittest.skipUnless(BASH, "bash absent")
+    def test_toolset_allowlist(self):
+        sample = ("Built-in toolsets (telegram):\n  ✓ enabled  web  🔍 Web Search\n  ✗ disabled  terminal  💻 Terminal\n"
+                  "  ✓ enabled  connections  🔌 Connections\nPlugin toolsets (telegram):\n  ✓ enabled  mobile_device  🔌 Mobile\n")
+        script = (f"source <(sed -n '/^toolsets_of()/,/^}}/p; /^toolsets_outside()/,/^}}/p; /^perimeter_check()/,/^}}/p' "
+                  f"'{(SHARED / 'common.sh').as_posix()}')\n"
+                  "c_ok() { echo \"OK $*\"; }; c_warn() { echo \"WARN $*\"; }\n"
+                  "t_hermes() { cat \"$SAMPLE\"; }\n"
+                  "echo \"HORS=$(toolsets_outside 'web memory' telegram | tr '\\n' ' ')\"\n"
+                  "perimeter_check 'web memory' telegram; echo \"rc=$?\"\n")
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        (tmp / "out.txt").write_bytes(sample.encode("utf-8"))
+        (tmp / "t.sh").write_bytes(script.encode("utf-8"))
+        p = subprocess.run([BASH, str(tmp / "t.sh")], capture_output=True, env={**os.environ, "SAMPLE": str(tmp / "out.txt"),
+                           "LC_ALL": "C.UTF-8"})
+        out = p.stdout.decode("utf-8", "replace")
+        self.assertIn("HORS=connections mobile_device terminal ", out)
+        self.assertIn("WARN Outils hors périmètre actifs (telegram) : connections mobile_device", out)
+        self.assertIn("rc=1", out)
 
 
 class TestCollectors(unittest.TestCase):

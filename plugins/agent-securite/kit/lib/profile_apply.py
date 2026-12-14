@@ -6,7 +6,8 @@ Fusion (le reste du fichier est conservé) :
 - modèle (provider, default) si fourni ;
 - garde-fous non négociables : approvals smart, cron/single_query/unattended en deny, liste deny commune,
   politique smart de l'agent, masquage des secrets ;
-- toolsets désactivés et toolsets par plateforme de l'agent ;
+- toolsets désactivés (liste fixe + toolsets hors périmètre relevés dans la cible) et toolsets par plateforme ;
+- recherche d'outils de Hermes 1.0 (tools.tool_search.enabled), si fournie ;
 - plugins activés, plateformes activées ;
 - hook pre_tool_call de périmètre (fail_closed) et sa liste d'autorisation, si fourni.
 Écriture atomique (600). La sauvegarde horodatée est faite côté hôte avant l'appel.
@@ -17,7 +18,28 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 
-import yaml
+try:  # PyYAML (cellule Ottho Hermes VPS), sinon ruamel.yaml : seul livré par les images Hermes 1.0 (officielle, Hostinger)
+    import yaml
+
+    def yaml_load(fh):
+        return yaml.safe_load(fh)
+
+    def yaml_dump(data, fh):
+        yaml.safe_dump(data, fh, sort_keys=False, allow_unicode=True, default_flow_style=False, width=4096)
+except ImportError:
+    from ruamel.yaml import YAML
+
+    _YAML = YAML(typ="safe", pure=True)
+    _YAML.default_flow_style = False
+    _YAML.allow_unicode = True
+    _YAML.width = 4096
+    _YAML.sort_base_mapping_type_on_output = False
+
+    def yaml_load(fh):
+        return _YAML.load(fh)
+
+    def yaml_dump(data, fh):
+        _YAML.dump(data, fh)
 
 spec = json.loads(sys.argv[1])
 home = os.path.join(spec["hermes_home"], "profiles", spec["profile"])
@@ -28,7 +50,7 @@ if not os.path.isdir(home):
 cfg = {}
 if os.path.exists(path):
     with open(path, encoding="utf-8") as fh:
-        cfg = yaml.safe_load(fh) or {}
+        cfg = yaml_load(fh) or {}
 
 
 def section(name, parent=None):
@@ -75,6 +97,11 @@ section("security")["redact_secrets"] = True
 if spec.get("timezone"):
     cfg["timezone"] = spec["timezone"]
 
+# Hermes 1.0 : les outils d'une extension passent par défaut derrière la recherche d'outils (tool_search,
+# tool_describe, tool_call). « off » les présente directement au modèle (agent mail : ses 20 outils).
+if spec.get("tool_search"):
+    section("tool_search", section("tools"))["enabled"] = spec["tool_search"]
+
 plugins = section("plugins")
 enabled = [p for p in (plugins.get("enabled") or []) if isinstance(p, str)]
 for p in spec.get("plugins", []):
@@ -117,7 +144,7 @@ if hook_cmd:
 
 fd, tmp = tempfile.mkstemp(dir=home, prefix=".config.")
 with os.fdopen(fd, "w", encoding="utf-8") as fh:
-    yaml.safe_dump(cfg, fh, sort_keys=False, allow_unicode=True, default_flow_style=False, width=4096)
+    yaml_dump(cfg, fh)
 os.chmod(tmp, 0o600)
 os.replace(tmp, path)
 print(f"ok {path}")

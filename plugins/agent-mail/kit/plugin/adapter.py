@@ -41,6 +41,7 @@ class MailInboxAdapter(BasePlatformAdapter):
         self._watchdog: Optional[asyncio.Task] = None
         self._slots: Optional[asyncio.Semaphore] = None
         self._inflight: Dict[str, float] = {}
+        self._deferred: set[str] = set()  # accepted by the gateway, agent not run yet (see on_processing_complete)
 
     # -- lifecycle ------------------------------------------------------------------------------------
     async def connect(self, *, is_reconnect: bool = False) -> bool:
@@ -230,19 +231,22 @@ class MailInboxAdapter(BasePlatformAdapter):
         text = render_for_agent(ref, rec, body_chars=int(settings.config()["limits"]["body_chars"]))
         source = self.build_source(chat_id=f"mail:{ref}", chat_name=f"Mail {ref}", chat_type="dm",
                                    user_id=settings.WATCHER_USER, user_name="Boîte mail", message_id=ref)
+        # No ``metadata``: since Hermes 1.0 the gateway refuses any adapter metadata outside WhatsApp
+        # ("Native admission refused: invalid_params (metadata)") and the agent never runs. The ref travels in
+        # the chat id (``mail:<ref>``) and the message id, both kept by the admission envelope.
         event = MessageEvent(text=text, message_type=MessageType.TEXT, user_id=settings.WATCHER_USER,
                              user_name="Boîte mail", source=source, message_id=ref,
-                             channel_prompt=settings.mail_procedure(), allow_gateway_control=False,
-                             metadata={"mail_agent_ref": ref})
+                             channel_prompt=settings.mail_procedure(), allow_gateway_control=False)
         try:
             await self.handle_message(event)
         except Exception as exc:
             await self._fail(ref, f"dispatch impossible : {type(exc).__name__}: {exc}")
             return
-        if not event._gateway_accepted:
+        if getattr(event, "_gateway_accepted", True) is False:
             await self._fail(ref, "refusé par la gateway (autorisation ou file de session)")
 
     def _release(self, ref: str) -> bool:
+        self._deferred.discard(ref)
         if self._inflight.pop(ref, None) is None:
             return False
         if self._slots is not None:
@@ -261,26 +265,49 @@ class MailInboxAdapter(BasePlatformAdapter):
     def toolsets_for_source(self, source) -> Optional[list]:
         return [settings.TOOLSET]
 
+    @staticmethod
+    def _ref_of(event: MessageEvent) -> Optional[str]:
+        """Mail ref of a gateway event: chat id ``mail:<ref>``, else the message id (metadata is not kept)."""
+        chat_id = str(getattr(getattr(event, "source", None), "chat_id", "") or "")
+        ref = chat_id[5:] if chat_id.startswith("mail:") else str(getattr(event, "message_id", "") or "")
+        return ref if valid_ref(ref) else None
+
     async def on_processing_start(self, event: MessageEvent) -> None:
-        ref = (event.metadata or {}).get("mail_agent_ref")
-        if ref:
+        ref = self._ref_of(event)
+        if ref and ref in self._inflight:
             tools.store().update(ref, status="processing")
 
     async def on_processing_complete(self, event: MessageEvent, outcome: ProcessingOutcome) -> None:
-        ref = (event.metadata or {}).get("mail_agent_ref")
-        if not ref or not self._release(ref):
-            return  # already settled by the watchdog
+        ref = self._ref_of(event)
+        if not ref or ref not in self._inflight:
+            return  # already settled (end of the agent's reply, watchdog)
         store = tools.store()
+        rec = store.get(ref) or {}
+        if outcome == ProcessingOutcome.SUCCESS and not rec.get("decision") and not rec.get("agent_note"):
+            # Hermes 1.0 may accept a turn and run it a little later (gateway still starting after a restart): the
+            # handler then returns with no reply before the agent has even run. The mail stays in flight; the agent's
+            # final reply (send) or the watchdog settles it, never a premature « not triaged » notice.
+            self._deferred.add(ref)
+            logger.info("[mail-agent] %s accepté par la gateway, traitement différé", ref)
+            return
+        if not self._release(ref):
+            return
         if outcome == ProcessingOutcome.SUCCESS:
-            rec = store.update(ref, status="done" if (store.get(ref) or {}).get("decision") else "untriaged",
-                               completed_at=time.time())
-            if notify.should_notify(rec):
-                sent = await asyncio.to_thread(notify.send_owner, notify.compose(rec))
-                store.update(ref, notified=sent)
+            await self._settle(ref)
         else:
             reason = "traitement annulé" if outcome == ProcessingOutcome.CANCELLED else (
                 (store.get(ref) or {}).get("last_error") or "erreur pendant le traitement de l'agent")
             await self._fail(ref, reason)  # slot already released above; _release is idempotent
+
+    async def _settle(self, ref: str) -> None:
+        """End of a successful turn (slot already released): final status, then the owner's notification."""
+        self._deferred.discard(ref)
+        store = tools.store()
+        rec = store.update(ref, status="done" if (store.get(ref) or {}).get("decision") else "untriaged",
+                           completed_at=time.time())
+        if notify.should_notify(rec):
+            sent = await asyncio.to_thread(notify.send_owner, notify.compose(rec))
+            store.update(ref, notified=sent)
 
     async def _watch(self) -> None:
         last_prune = 0.0
@@ -307,6 +334,8 @@ class MailInboxAdapter(BasePlatformAdapter):
             ref = chat_id[5:]
             if valid_ref(ref) and tools.store().get(ref) is not None:
                 tools.store().update(ref, agent_note=(content or "")[:4000])
+                if ref in self._deferred and self._release(ref):  # a deferred turn ends with the agent's reply
+                    await self._settle(ref)
             return SendResult(success=True, message_id=f"{ref}-note")
         ok = await asyncio.to_thread(notify.send_owner, content or "")
         return SendResult(success=ok, error=None if ok else "notification Telegram en échec")

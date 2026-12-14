@@ -86,7 +86,7 @@ Chaque ligne `OK` est une preuve ; une ligne `KO` arrête tout : explique-la, co
 
 Affiche les commandes avec `bash .ottho-agents/mail cmd secret imap` puis `bash .ottho-agents/mail cmd secret telegram`, et demande-lui de les **taper elle-même** dans son terminal :
 
-1. `secret imap` : adresse, puis mot de passe masqué. La connexion est testée avant tout enregistrement (`IMAP OK : N dossiers`). `ÉCHEC : identifiants refusés` : mot de passe d'application, IMAP désactivé, ou fournisseur incompatible (voir le tableau).
+1. `secret imap` : adresse, puis mot de passe masqué. La connexion est testée avant tout enregistrement (`IMAP OK : N dossiers`). `ÉCHEC : identifiants refusés` : mot de passe d'application, IMAP désactivé, ou fournisseur incompatible (voir le tableau). Avec Hermes 1.0, la gateway relit le `.env` du profil sans redémarrer les autres agents : la preuve est la ligne `Plateforme mail_inbox connected`.
 2. `secret telegram` : un bot dédié à l'agent mail (BotFather → `/newbot`), puis son identifiant Telegram numérique (@userinfobot). Seuls ces identifiants pourront parler au bot.
 3. Si le modèle exige une clé ou une connexion propre au profil : `secret model <VARIABLE>` ou `secret login <fournisseur>`.
 
@@ -100,7 +100,7 @@ Enchaîne avec le skill `reglages` (Claude Code : `/agent-mail:reglages`) : ses 
 bash .ottho-agents/mail run test
 ```
 
-Attendu : `IMAP OK`, aucun dossier de catégorie manquant (ou la liste à créer), bot présent, plateformes `telegram` et `mail_inbox` connectées. Puis la vraie preuve : la personne s'envoie un mail depuis une autre adresse, et reçoit sur Telegram la décision de l'agent (référence M…, catégorie, brouillon proposé). En mode shadow, rien ne bouge dans la boîte : c'est normal.
+Attendu : `Validation passed` (le plugin passe `hermes plugins validate`), `IMAP OK`, aucun dossier de catégorie manquant (ou la liste à créer), bot présent, plateformes `mail_inbox` et `telegram` à l'état `connected`, `Outils actifs (telegram) : mail_agent memory` (aucun autre outil, même ceux qu'une extension par défaut de Hermes ajoute), `Liste deny active`. Puis la vraie preuve : la personne s'envoie un mail depuis une autre adresse, et reçoit sur Telegram la décision de l'agent (référence M…, catégorie, brouillon proposé). En mode shadow, rien ne bouge dans la boîte : c'est normal.
 
 ## Étape 7 — passer en live (plus tard)
 

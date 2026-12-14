@@ -22,7 +22,9 @@ Résume en 6 lignes : collecte active, âge de l'instantané, tâches, bot, sour
 |---|---|---|
 | alerte à chaque connexion SSH | sa propre adresse n'est pas dans les sources connues, ou elle a changé | `run set ssh_known_sources=…` avec la nouvelle adresse |
 | alerte « empreinte nftables » répétée | règles réécrites par Docker ou un outil qui ajoute des compteurs | regarder ce qui change ; si c'est attendu (redémarrage de conteneur), l'agent répond `[SILENT]` ; sinon, à investiguer |
-| aucun message depuis des jours | normal si rien n'a changé ; sinon gateway arrêtée | lui faire écrire au bot ; `run logs`, puis `run restart` |
+| `Outils hors périmètre actifs` dans `test` | une mise à jour de Hermes a installé une extension par défaut | relancer `install` (rejouable) : il coupe ces outils et le prouve |
+| `Plateforme telegram fatal [telegram_auth_error …]` | jeton refusé par Telegram (révoqué, mal copié) | `secret telegram` à refaire par la personne |
+| aucun message depuis des jours | normal si rien n'a changé ; sinon gateway arrêtée | lui faire écrire au bot ; `run logs`, puis `run restart` (relance la gateway de la cellule : tous ses agents, une vingtaine de secondes) |
 | « collecte de l'hôte arrêtée » | service systemd en échec | `systemctl status ottho-agent-securite-collect.timer` (lecture), puis relancer `install` (rejouable) |
 | tâche absente de `cron list` | version de Hermes sans `cron create --script` | mettre Hermes à jour (agent mises à jour) ou recréer la tâche à la main avec la personne |
 | section « Garde-fous des agents » vide | installation native ou conteneur sans Python de Hermes | contrôle à faire à la main (`approvals.mode` des profils) |

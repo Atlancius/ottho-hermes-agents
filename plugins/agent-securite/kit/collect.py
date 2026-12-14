@@ -75,16 +75,25 @@ def containers():
     print("\n".join(sorted(rows)) or "aucun")
 
 
+def loopback_addresses():
+    """Adresses portées par l'interface de boucle locale (127.x, ::1, et celles que certains environnements y
+    ajoutent, ex. le DNS de WSL) : jamais joignables depuis Internet."""
+    _, out = run(["ip", "-o", "addr", "show", "dev", "lo"])
+    return {f.split("/")[0] for line in (out or "").splitlines() for f in line.split()[3:4]}
+
+
 def ports():
     section("Ports en écoute hors boucle locale (proto adresse processus)")
     _, out = run(["ss", "-H", "-tulnp"])
+    lo = loopback_addresses()
     rows = set()
     for line in (out or "").splitlines():
         f = line.split()
         if len(f) < 5:
             continue
         addr = f[4]
-        if addr.startswith(("127.", "[::1]", "::1")):
+        host = addr.rsplit(":", 1)[0].split("%", 1)[0].strip("[]")
+        if addr.startswith(("127.", "[::1]", "::1")) or host in lo:
             continue
         proc = re.search(r'\(\("([^"]+)"', line)
         rows.add(f"{f[0]} {addr} {proc.group(1) if proc else '?'}")
@@ -191,10 +200,12 @@ def hermes_guardrails():
         return
     _, names = run(["docker", "ps", "--format", "{{.Names}}"])
     rows = []
-    script = ("import glob,os,yaml\n"
+    script = ("import glob,os\n"
+              "try:\n  from yaml import safe_load as load\n"
+              "except ImportError:\n  from ruamel.yaml import YAML\n  load=YAML(typ='safe',pure=True).load\n"
               "h=os.environ.get('HERMES_HOME') or '/opt/data'\n"
               "for p in sorted(glob.glob(h+'/profiles/*/config.yaml'))+[h+'/config.yaml']:\n"
-              "  try: c=yaml.safe_load(open(p)) or {}\n"
+              "  try: c=load(open(p)) or {}\n"
               "  except Exception: continue\n"
               "  a=c.get('approvals') or {}\n"
               "  n='racine' if p==h+'/config.yaml' else p.split('/')[-2]\n"

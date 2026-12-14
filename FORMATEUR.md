@@ -4,17 +4,17 @@
 
 ### Agent mail (Hermes)
 **Résumé** : Ton assistant mail sur ton VPS : il range chaque mail dans tes dossiers, prépare tes réponses en brouillon et te prévient sur Telegram. Il n'envoie jamais rien.
-**Ce qu'il te faut** : Hermes Agent sur ton VPS (plugin Ottho Hermes VPS conseillé), accès SSH par clé avec sudo, Telegram, une boîte IMAP (Gmail avec mot de passe d'application, Hostinger, OVH, Ionos, Infomaniak…). Outlook/Microsoft 365 : souvent impossible (authentification par mot de passe coupée par Microsoft).
+**Ce qu'il te faut** : Hermes Agent v1.0 ou plus récent sur ton VPS (plugin Ottho Hermes VPS conseillé), accès SSH par clé avec sudo, Telegram, une boîte IMAP (Gmail avec mot de passe d'application, Hostinger, OVH, Ionos, Infomaniak…). Outlook/Microsoft 365 : souvent impossible (authentification par mot de passe coupée par Microsoft).
 **Ensuite** : `/agent-mail:installer` (Claude Code) ou « Installe mon agent mail Hermes sur mon VPS » (Codex, ChatGPT). Mode shadow quelques jours, puis live.
 
 ### Agent mises à jour (Hermes)
 **Résumé** : Chaque matin, ton agent vérifie les mises à jour du système, de Docker et de Hermes, lit les notes de version et te dit sur Telegram quoi faire et quelle commande taper. Il n'applique rien lui-même.
-**Ce qu'il te faut** : Hermes Agent sur ton VPS, accès SSH par clé avec sudo, Telegram.
+**Ce qu'il te faut** : Hermes Agent v1.0 ou plus récent sur ton VPS, accès SSH par clé avec sudo, Telegram.
 **Ensuite** : `/agent-updates:installer` ou « Installe mon agent mises à jour Hermes ».
 
 ### Agent sécurité (Hermes)
 **Résumé** : Chaque heure, ton agent surveille ton VPS et tes agents (ports, pare-feu, SSH, conteneurs, garde-fous) et t'alerte sur Telegram avec la preuve et la correction. Il ne touche à rien.
-**Ce qu'il te faut** : Hermes Agent sur ton VPS, accès SSH par clé avec sudo, Telegram, l'adresse IP d'où tu te connectes.
+**Ce qu'il te faut** : Hermes Agent v1.0 ou plus récent sur ton VPS, accès SSH par clé avec sudo, Telegram, l'adresse IP d'où tu te connectes.
 **Ensuite** : `/agent-securite:installer` ou « Installe mon agent sécurité Hermes ».
 
 Commandes d'installation (dépôt public https://github.com/Atlancius/ottho-hermes-agents) :
@@ -39,5 +39,6 @@ codex plugin marketplace add https://github.com/Atlancius/ottho-hermes-agents.gi
 ## Limites connues (à annoncer)
 
 - IMAP par mot de passe seulement (pas d'OAuth Microsoft/Google) : Gmail via mot de passe d'application.
-- Testé sur Hermes Agent v0.22.2 (cellules Ottho Hermes VPS) ; la connexion IMAP réelle n'a pas encore été rejouée sur une boîte d'élève (voir `docs/essais/REGISTRE-ESSAIS.md`).
+- Version 1.1.0 testée sur Hermes Agent v1.0.3 (cellule Ottho Hermes VPS 1.4.1, banc WSL) avec un serveur IMAP de test, un faux fournisseur de modèle et un faux Telegram : tri, étoile, brouillon et alerte prouvés en shadow puis en live. Pas encore rejoué sur une vraie boîte d'élève ni avec un vrai bot (voir `docs/essais/REGISTRE-ESSAIS.md`).
+- Après une mise à jour de Hermes : relancer `install` de chaque agent (rejouable). Hermes 1.0 installe d'office des extensions dans les profils ; `install` coupe leurs outils et le prouve, `test` le signale s'il en revient.
 - Installation native (sans Docker) : chemins prévus, non testés sur un vrai serveur.

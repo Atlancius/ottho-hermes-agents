@@ -8,7 +8,13 @@ import threading
 from pathlib import Path
 from typing import Any
 
-import yaml
+try:  # PyYAML when present, else ruamel.yaml: the only YAML library shipped in Hermes 1.0 images (official, Hostinger)
+    from yaml import safe_load as _yaml_load
+except ImportError:
+    from ruamel.yaml import YAML as _RuamelYAML
+
+    def _yaml_load(text):
+        return _RuamelYAML(typ="safe", pure=True).load(text)
 
 from .imap_client import ImapSettings
 
@@ -48,7 +54,16 @@ _cache: dict[str, Any] = {"mtime": None, "data": None}
 _cache_lock = threading.Lock()
 
 
+# Installed by the kit in <profile>/plugins/mail-agent/: the profile is the plugin's own grandparent. Hermes 1.0 serves
+# every profile from one multiplexed gateway, and some callbacks (the end of a turn delivered after a restart) run
+# outside the profile's context: get_hermes_home() then names the default profile, whose .env has no Telegram token.
+_HERE = Path(__file__).resolve().parent
+_PLUGIN_HOME = _HERE.parent.parent if _HERE.parent.name == "plugins" else None
+
+
 def home() -> Path:
+    if _PLUGIN_HOME is not None:
+        return _PLUGIN_HOME
     try:
         from hermes_constants import get_hermes_home
         return Path(get_hermes_home())
@@ -71,7 +86,7 @@ def config() -> dict[str, Any]:
         mtime = None
     with _cache_lock:
         if _cache["data"] is None or _cache["mtime"] != mtime:
-            loaded = yaml.safe_load(path.read_text(encoding="utf-8")) if mtime is not None else {}
+            loaded = _yaml_load(path.read_text(encoding="utf-8")) if mtime is not None else {}
             _cache.update(mtime=mtime, data=_merge(DEFAULTS, loaded or {}))
         return _cache["data"]
 
@@ -155,7 +170,39 @@ def supplier_kinds() -> list[str]:
     return [str(item).strip() for item in raw if str(item).strip()]
 
 
+_OWN_SECRETS = ("MAIL_AGENT_", "TELEGRAM_")
+
+
+def _profile_env_value(name: str) -> str:
+    """Value of ``name`` in the profile's own ``.env`` (format written by the kit: bare, 'single' or "double" quotes).
+
+    Read first for the plugin's own variables. Hermes 1.0 builds a platform's secret scope when that platform starts
+    and reloads only the platform whose variables changed: a Telegram token saved after the mailbox (``secret
+    telegram`` after ``secret imap``) stayed out of the mail platform's scope, and a callback run outside any scope
+    would read the default profile's environment (another bot's token)."""
+    if not name.startswith(_OWN_SECRETS):
+        return ""
+    try:
+        lines = (home() / ".env").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    for line in reversed(lines):
+        key, sep, value = line.strip().partition("=")
+        if not sep or key.strip() != name:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] == "'":
+            return value[1:-1]
+        if len(value) >= 2 and value[0] == value[-1] == '"':
+            return value[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+        return value
+    return ""
+
+
 def secret(name: str, default: str = "") -> str:
+    value = _profile_env_value(name)
+    if value:
+        return value
     try:
         from gateway.platforms._shared import get_scoped_secret
         value = get_scoped_secret(name, default)

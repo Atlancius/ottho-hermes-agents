@@ -41,10 +41,29 @@ def read_env():
     return values
 
 
+def yaml_tools():
+    """(load, dump vers texte, erreur) : PyYAML, sinon ruamel.yaml (seul livré par les images Hermes 1.0)."""
+    try:
+        import yaml
+        return yaml.safe_load, (lambda d: yaml.safe_dump(d, allow_unicode=True)), yaml.YAMLError
+    except ImportError:
+        import io
+        from ruamel.yaml import YAML
+        from ruamel.yaml.error import YAMLError
+        y = YAML(typ="safe", pure=True)
+        y.allow_unicode = True
+
+        def dump(d):
+            out = io.StringIO()
+            y.dump(d, out)
+            return out.getvalue()
+        return y.load, dump, YAMLError
+
+
 def config():
-    import yaml
+    load, _dump, _err = yaml_tools()
     with open(os.path.join(home, "mail-agent.yaml"), encoding="utf-8") as fh:
-        return yaml.safe_load(fh) or {}
+        return load(fh) or {}
 
 
 def connect(address, password):
@@ -115,14 +134,16 @@ elif action == "folders":
     for n in names:
         print("  " + n)
     wanted = {str(v.get("folder") if isinstance(v, dict) else v) for v in (config().get("categories") or {}).values()}
-    lower = {n.casefold() for n in names}
-    missing = sorted(w for w in wanted if w and w.casefold() not in lower and w.upper() != "INBOX")
+    # Même résolution que le tri (nom complet ou court, préfixe « INBOX. » des hébergeurs mutualisés, séparateur).
+    m = load_plugin()
+    resolver = m.Mailbox(m.ImapSettings(host="", port=993, address="", password=""))
+    missing = sorted(w for w in wanted if w and w.upper() != "INBOX" and resolver.resolve_folder(w, folders) is None)
     print("Dossiers des catégories absents du serveur : " + (", ".join(missing) if missing else "aucun"))
 elif action == "validate":
-    import yaml
+    load, dump, yaml_error = yaml_tools()
     try:
-        data = yaml.safe_load(sys.stdin.read()) or {}
-    except yaml.YAMLError as exc:
+        data = load(sys.stdin.read()) or {}
+    except yaml_error as exc:
         sys.exit(f"YAML invalide : {exc}")
     errors = []
     if str(data.get("mode", "shadow")) not in ("shadow", "live"):
@@ -144,7 +165,7 @@ elif action == "validate":
     for key in brands:
         if not re.fullmatch(r"[a-z][a-z0-9_]{1,30}", str(key)) or key in ("indetermine", "commun"):
             errors.append(f"marque {key!r} : clé en minuscules, ni « indetermine » ni « commun »")
-    for line in yaml.safe_dump(data, allow_unicode=True).splitlines():
+    for line in dump(data).splitlines():
         if re.search(r"(password|mot_de_passe|token|secret|api_key)\s*:", line, re.I):
             errors.append("aucun secret dans mail-agent.yaml : ils vont dans le .env (agent.sh secret …)")
             break
