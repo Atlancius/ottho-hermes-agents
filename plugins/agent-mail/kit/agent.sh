@@ -75,10 +75,13 @@ do_install() {
   echo "== Profil Hermes"
   ensure_profile "$PROFILE" "$PROFILE_DESC"
   echo "== Plugin mail-agent"
-  local f
+  local f code_before code_after
+  plugin_code() { t_exec sh -c 'cat "$1"/*.py "$1"/plugin.yaml 2>/dev/null' _ "$PHOME/plugins/mail-agent" | sha256sum | cut -c1-16; }
+  code_before="$(t_exec test -f "$PHOME/plugins/mail-agent/plugin.yaml" && plugin_code || true)"
   for f in "$KIT"/plugin/*.py "$KIT/plugin/plugin.yaml"; do
     t_write "$PHOME/plugins/mail-agent/$(basename "$f")" 644 < "$f"
   done
+  code_after="$(plugin_code)"
   t_write "$PHOME/scripts/mail_probe.py" 750 < "$KIT/lib/mail_probe.py"
   t_exec mkdir -p "$PHOME/knowledge"
   c_ok "Plugin copié dans $PHOME/plugins/mail-agent ($(cat "$KIT/VERSION"))"
@@ -116,9 +119,15 @@ PY
   perimeter_check "$ALLOWED_TOOLSETS" telegram cli \
     || fail "Un toolset hors périmètre reste actif : relance install (rejouable) ; s'il persiste, hermes -p $PROFILE tools disable <nom>"
   install_soul "$KIT/templates/SOUL.md"
+  # Mise à jour du plugin : la gateway garde l'ancien code en mémoire tant qu'elle n'a pas été relancée.
+  if [ -n "$code_before" ] && [ "$code_before" != "$code_after" ]; then
+    c_info "Nouveau code du plugin : relance de la gateway pour le charger"
+    t_restart_gateway
+    [ "$(secret_present MAIL_AGENT_PASSWORD)" = oui ] && t_reload mail_inbox
+  fi
   echo
   echo "Reste à faire, toi-même dans ton terminal :"
-  echo "  sudo $KIT/agent.sh secret imap"
+  [ "$(secret_present MAIL_AGENT_PASSWORD)" = oui ] || echo "  sudo $KIT/agent.sh secret imap"
   [ "$(secret_present TELEGRAM_BOT_TOKEN)" = oui ] || echo "  sudo $KIT/agent.sh secret telegram"
   echo "Puis : sudo $KIT/agent.sh test"
 }
