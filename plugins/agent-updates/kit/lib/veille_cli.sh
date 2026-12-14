@@ -133,7 +133,8 @@ veille_main() {
       t_exec "$(t_python)" "$PHOME/scripts/watch.py" --full | head -80
       echo "== Tâches planifiées"; t_hermes cron list 2>/dev/null || c_warn "hermes cron list indisponible"
       echo "== Bot : TELEGRAM_BOT_TOKEN $(secret_present TELEGRAM_BOT_TOKEN)"
-      echo "== Plateformes du profil (gateway)"; gateway_states | sed 's/^/  /'
+      echo "== Plateformes du profil (gateway)"
+      gw="$(gateway_states)"; printf '%s\n' "${gw:-aucune plateforme active (bot ou accès pas encore enregistrés ?)}" | sed 's/^/  /'
       echo "== Périmètre"
       perimeter_check "${ALLOWED_TOOLSETS:-web file skills todo memory session_search clarify}" telegram cron \
         || c_warn "Relance « install » pour couper ces outils (une mise à jour de Hermes a pu ajouter une extension)"

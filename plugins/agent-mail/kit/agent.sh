@@ -235,7 +235,8 @@ case "$cmd" in
     echo "== Connexion IMAP"; probe test || true
     echo "== Dossiers"; probe folders || true
     echo "== Bot : TELEGRAM_BOT_TOKEN $(secret_present TELEGRAM_BOT_TOKEN)"
-    echo "== Plateformes du profil (gateway)"; gateway_states | sed 's/^/  /'
+    echo "== Plateformes du profil (gateway)"
+    gw="$(gateway_states)"; printf '%s\n' "${gw:-aucune plateforme active (bot ou accès pas encore enregistrés ?)}" | sed 's/^/  /'
     echo "== Périmètre"
     perimeter_check "$ALLOWED_TOOLSETS" telegram cli \
       || c_warn "Relance « install » pour couper ces outils (une mise à jour de Hermes a pu ajouter une extension)"
