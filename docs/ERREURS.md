@@ -97,3 +97,10 @@
 - **Correctif** : PyYAML s'il est là, sinon `ruamel.yaml` (chargeur et écriture sûrs) partout ; le Python de Hermes est choisi s'il a l'un des deux.
 - **Preuve** : E-008 (installation de l'agent mises à jour et chargement du plugin mail dans le conteneur Hostinger) ; test `test_ruamel_only_like_hermes_images` (sauté si ruamel.yaml est absent du poste).
 - **Du premier coup** : prouver chaque cible annoncée (cellule, image Hostinger seule, image officielle), pas seulement la cellule du plugin voisin.
+
+## ERR-018 : 4 tests hors ligne en échec sur un Windows sans mode UTF-8 (2026-12-14)
+- **Symptôme** : `python -m unittest discover -s tests` sur Windows : `FAILED (failures=4)` (`test_config_validation`, `test_markers`, `test_cycle`, `test_stale_alert_once_a_day`), sorties lues en `instantan�`, `'VALIDE' not found in ''`. Vert seulement avec `PYTHONUTF8=1` posé à la main.
+- **Cause racine** : `run_py` forçait l'UTF-8 chez l'enfant (`PYTHONUTF8=1`) mais lisait sa sortie avec l'encodage local du parent (cp1252 sur Windows).
+- **Correctif** : `encoding="utf-8"` dans `run_py` (`tests/test_kits.py`).
+- **Preuve** : 31 tests, OK (3 sautés), lancés sur Windows sans `PYTHONUTF8`, à la relecture de la PR.
+- **Du premier coup** : lancer les tests exactement comme le README l'écrit, dans un shell sans variable posée.

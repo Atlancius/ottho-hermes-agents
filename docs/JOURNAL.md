@@ -26,3 +26,8 @@
 - Preuves : E-007 (passe finale : trois agents installés comme un élève, périmètre, liste deny, hook, collecte et tâche de veille, tri shadow puis live, étoile, brouillon, alertes reçues ; passage 1.0.0 vers 1.1.0), E-008 (image Hostinger seule). Tests : 31 hors ligne (Windows : 3 sautés, POSIX et ruamel.yaml absent ; Ubuntu 26.04 : 2 sautés, liste privée hors du clone et ruamel.yaml absent), shellcheck `-S warning` propre, `claude plugin validate --strict` vert (marketplace et trois plugins), gitleaks « no leaks found ».
 - Banc laissé : profils `mail`, `updates`, `securite`, `fmail`, `fupdates`, `fsecurite`, `diag*` dans `hermes-organisation`, conteneur `hermes-agent-hstg` (profils `hupdates`, `hmail`), tâches en pause et minuteries de collecte arrêtées ; banc IMAP, faux modèle et faux Telegram retirés en fin de campagne (`banc_down.sh`).
 - Reste : vrai bot Telegram, vraie boîte d'un fournisseur et vrai modèle sur un VPS d'essai ; installation native non testée ; publication (fusion de la PR) à l'accord de l'auteur.
+
+## 2026-12-14 : relecture de la PR 1.1.0
+
+- Relecture indépendante de `fix/hermes-v1` : shellcheck propre, `claude plugin validate --strict` vert (marketplace et trois plugins), gitleaks « no leaks found », versions 1.1.0 partout, aucun tiret cadratin ou demi-cadratin ajouté.
+- Trouvé : 4 tests en échec sur Windows sans `PYTHONUTF8` (ERR-018), corrigé ; 31 tests OK (3 sautés).
