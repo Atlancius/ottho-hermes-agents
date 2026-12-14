@@ -41,6 +41,7 @@ class MailInboxAdapter(BasePlatformAdapter):
         self._watchdog: Optional[asyncio.Task] = None
         self._slots: Optional[asyncio.Semaphore] = None
         self._inflight: Dict[str, float] = {}
+        self._deferred: set[str] = set()  # accepted by the gateway, agent not run yet (see on_processing_complete)
 
     # -- lifecycle ------------------------------------------------------------------------------------
     async def connect(self, *, is_reconnect: bool = False) -> bool:
@@ -245,6 +246,7 @@ class MailInboxAdapter(BasePlatformAdapter):
             await self._fail(ref, "refusé par la gateway (autorisation ou file de session)")
 
     def _release(self, ref: str) -> bool:
+        self._deferred.discard(ref)
         if self._inflight.pop(ref, None) is None:
             return False
         if self._slots is not None:
@@ -277,19 +279,35 @@ class MailInboxAdapter(BasePlatformAdapter):
 
     async def on_processing_complete(self, event: MessageEvent, outcome: ProcessingOutcome) -> None:
         ref = self._ref_of(event)
-        if not ref or not self._release(ref):
-            return  # already settled by the watchdog
+        if not ref or ref not in self._inflight:
+            return  # already settled (end of the agent's reply, watchdog)
         store = tools.store()
+        rec = store.get(ref) or {}
+        if outcome == ProcessingOutcome.SUCCESS and not rec.get("decision") and not rec.get("agent_note"):
+            # Hermes 1.0 may accept a turn and run it a little later (gateway still starting after a restart): the
+            # handler then returns with no reply before the agent has even run. The mail stays in flight; the agent's
+            # final reply (send) or the watchdog settles it, never a premature « not triaged » notice.
+            self._deferred.add(ref)
+            logger.info("[mail-agent] %s accepté par la gateway, traitement différé", ref)
+            return
+        if not self._release(ref):
+            return
         if outcome == ProcessingOutcome.SUCCESS:
-            rec = store.update(ref, status="done" if (store.get(ref) or {}).get("decision") else "untriaged",
-                               completed_at=time.time())
-            if notify.should_notify(rec):
-                sent = await asyncio.to_thread(notify.send_owner, notify.compose(rec))
-                store.update(ref, notified=sent)
+            await self._settle(ref)
         else:
             reason = "traitement annulé" if outcome == ProcessingOutcome.CANCELLED else (
                 (store.get(ref) or {}).get("last_error") or "erreur pendant le traitement de l'agent")
             await self._fail(ref, reason)  # slot already released above; _release is idempotent
+
+    async def _settle(self, ref: str) -> None:
+        """End of a successful turn (slot already released): final status, then the owner's notification."""
+        self._deferred.discard(ref)
+        store = tools.store()
+        rec = store.update(ref, status="done" if (store.get(ref) or {}).get("decision") else "untriaged",
+                           completed_at=time.time())
+        if notify.should_notify(rec):
+            sent = await asyncio.to_thread(notify.send_owner, notify.compose(rec))
+            store.update(ref, notified=sent)
 
     async def _watch(self) -> None:
         last_prune = 0.0
@@ -316,6 +334,8 @@ class MailInboxAdapter(BasePlatformAdapter):
             ref = chat_id[5:]
             if valid_ref(ref) and tools.store().get(ref) is not None:
                 tools.store().update(ref, agent_note=(content or "")[:4000])
+                if ref in self._deferred and self._release(ref):  # a deferred turn ends with the agent's reply
+                    await self._settle(ref)
             return SendResult(success=True, message_id=f"{ref}-note")
         ok = await asyncio.to_thread(notify.send_owner, content or "")
         return SendResult(success=ok, error=None if ok else "notification Telegram en échec")

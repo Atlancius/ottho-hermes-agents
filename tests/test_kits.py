@@ -375,6 +375,48 @@ class TestHermes1(unittest.TestCase):
         self.assertEqual(adapter._ref_of(ev("", "M5")), "M5")
         self.assertIsNone(adapter._ref_of(ev("12345", "pas-une-ref")))
 
+    def test_deferred_turn_notifies_after_the_agent(self):
+        # Hermes 1.0, juste après une relance : la gateway accepte le tour et le fait tourner un peu plus tard ;
+        # on_processing_complete(SUCCESS) arrive avant l'agent. Aucune notification « non trié » prématurée :
+        # le mail est réglé à la réponse finale de l'agent.
+        import asyncio
+        import enum
+        home = pathlib.Path(tempfile.mkdtemp())
+        load_mail_plugin(home)
+        base = types.ModuleType("gateway.platforms.base")
+        base.BasePlatformAdapter = type("BasePlatformAdapter", (), {"__init__": lambda self, *a, **k: None})
+        base.SendResult = lambda **k: types.SimpleNamespace(**k)
+        event = types.ModuleType("gateway.platforms.event")
+        event.MessageEvent, event.MessageType = object, types.SimpleNamespace(TEXT="text")
+        event.ProcessingOutcome = enum.Enum("ProcessingOutcome", "SUCCESS FAILURE CANCELLED")
+        config = types.ModuleType("gateway.config")
+        config.Platform, config.PlatformConfig = (lambda name: name), object
+        helpers = types.ModuleType("gateway.platforms.helpers")
+        helpers.cancel_task = None
+        sys.modules.update({"gateway.platforms.base": base, "gateway.platforms.event": event,
+                            "gateway.config": config, "gateway.platforms.helpers": helpers})
+        for name in ("ottho_mail_test.adapter", "ottho_mail_test.tools"):
+            sys.modules.pop(name, None)
+        load_mail_tools({})
+        mod = importlib.import_module("ottho_mail_test.adapter")
+        sent = []
+        mod.notify.send_owner = lambda text: sent.append(text) or True
+        adapter = mod.MailInboxAdapter(None)
+        store = mod.tools.store()
+        store.put({"ref": "M5", "status": "processing", "subject": "Devis", "from": "client@example.com"})
+        adapter._inflight["M5"] = 0.0
+        ev = types.SimpleNamespace(source=types.SimpleNamespace(chat_id="mail:M5"), message_id="M5")
+        asyncio.run(adapter.on_processing_complete(ev, event.ProcessingOutcome.SUCCESS))
+        self.assertEqual(sent, [])
+        self.assertIn("M5", adapter._inflight)
+        store.update("M5", decision={"category": "clients", "needs_reply": True, "summary": "devis"})
+        asyncio.run(adapter.send("mail:M5", "Prospect classé."))
+        self.assertEqual(len(sent), 1)
+        self.assertIn("Résumé : devis", sent[0])
+        self.assertEqual(store.get("M5")["status"], "done")
+        asyncio.run(adapter.on_processing_complete(ev, event.ProcessingOutcome.SUCCESS))  # fin tardive : ignorée
+        self.assertEqual(len(sent), 1)
+
     def test_surface_with_public_api_only(self):
         home = pathlib.Path(tempfile.mkdtemp())
         load_mail_plugin(home)
