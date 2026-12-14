@@ -17,3 +17,10 @@
 2. Prompt anglais : « Landscape 16:9 cover illustration, same art direction as the reference images: soft glossy 3D clay style, rounded shapes, pastel palette of lavender (#A78BFA), sky blue (#93C5FD), mint green (#86EFAC) and butter yellow (#FDE68A) on warm cream, light wooden table…, blurred bright window and green potted plants…, soft daylight » + sujet + « Absolutely no text, no letters, no numbers, no logos, no watermark. »
 3. `codex exec` + `image_gen`, un job par image, `< /dev/null`, chemin lu dans `IMAGE_PATH`.
 4. Contrôle visuel, puis `assets/cover.png` du plugin et envoi sur la fiche (`get_marketplace_image_upload_url`).
+
+## R-004 : Prouver les trois agents de bout en bout sans compte réel (E-007)
+1. Serveur d'essai avec une cellule Hermes en service (ex. distribution WSL `ottho-test-v1`, Ottho Hermes VPS 1.4.1, Hermes v1.0.3, scénario sans domaine).
+2. `CELL=<conteneur> bash tests/integration/banc/banc_up.sh` (en root) : Dovecot de test (`imap.banc.test`, compte `camille@example.com`, mot de passe généré dans `/root/banc-agents/imap-pass`), faux modèle (`modele.banc.test:8080`), faux Telegram (`api.telegram.org` dans le réseau de la cellule et sur l'hôte), autorité du banc reconnue.
+3. Committer la branche, puis `REF=<branche> CELL=<conteneur> bash tests/integration/e2e.sh <dépôt>` : clone Linux (droits de Git), PC `pc` qui joint `eleve@127.0.0.1` en SSH (sudo), secrets tapés dans un pseudo-terminal (`script -qec … ssh -tt`), installation des trois agents, tâche de veille lancée (`hermes cron run`), mail en shadow puis en live.
+4. Lire le journal `/root/banc-agents/logs/e2e-*.log` : `Outils actifs (…)` dans la liste, `Liste deny active`, `Validation passed`, `mail_inbox connected` sans relance, outils reçus par le modèle (journal `modele.jsonl`), notifications (`telegram.jsonl`), état de la boîte (`banc/boite.py etat`).
+5. Fin : `bash tests/integration/pause_bench.sh <conteneur> updates securite`, `CELL=<conteneur> bash tests/integration/banc/banc_down.sh`, arrêt de la distribution.

@@ -63,7 +63,7 @@ Une ligne `KO` arrête tout : explique, corrige, relance (rejouable).
 bash .ottho-agents/securite run test
 ```
 
-Lis avec elle l'instantané affiché : c'est sa posture actuelle. Repère tout de suite les points rouges évidents (SSH par mot de passe, conteneur privilégié, bot ouvert à tous, fail2ban absent) et propose le skill `securite` du plugin Ottho Hermes VPS pour les corriger. Vraie preuve : elle écrit au bot « fais-moi le point sécurité » et reçoit une réponse appuyée sur l'instantané. La première veille horaire fera un bilan complet, les suivantes seront silencieuses tant que rien ne change.
+Attendu en fin de sortie : `telegram connected` dans les plateformes, `Outils actifs (telegram)` et `(cron)` limités à `web file skills todo memory session_search clarify`, `Liste deny active`. Lis avec elle l'instantané affiché : c'est sa posture actuelle. Repère tout de suite les points rouges évidents (SSH par mot de passe, conteneur privilégié, bot ouvert à tous, fail2ban absent) et propose le skill `securite` du plugin Ottho Hermes VPS pour les corriger. Vraie preuve : elle écrit au bot « fais-moi le point sécurité » et reçoit une réponse appuyée sur l'instantané. La première veille horaire fera un bilan complet, les suivantes seront silencieuses tant que rien ne change.
 
 ## Fin
 

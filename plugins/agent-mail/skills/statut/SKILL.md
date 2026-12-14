@@ -22,7 +22,11 @@ Résume en 6 lignes : mode, accès présents, connexion IMAP, bot, nombre de mai
 |---|---|---|
 | `ÉCHEC : identifiants refusés` | mot de passe changé, mot de passe d'application requis, IMAP désactivé | la personne relance `secret imap` elle-même |
 | `imap.host absent` | réglage incomplet | `config get`, corriger `imap.host`, `config put` |
-| aucun mail traité, IMAP OK | gateway arrêtée, plateforme `mail_inbox` non chargée, plugin non activé | `logs`, puis `restart` ; si le plugin n'est pas chargé, relancer `install` (rejouable, rien n'est effacé) |
+| aucun mail traité, IMAP OK | gateway arrêtée, plateforme `mail_inbox` non chargée, plugin non activé | `logs`, puis `restart` (relance la gateway de la cellule : tous ses agents, une vingtaine de secondes) ; si le plugin n'est pas chargé, relancer `install` (rejouable, rien n'est effacé) |
+| `Native admission refused: invalid_params (metadata)` dans les journaux, notification « l'agent n'a pas trié ce mail » | kit 1.0.0 sur Hermes 1.0 ou plus récent | mettre à jour le kit : `upload` puis `install` (rejouable, réglages gardés) |
+| aucune notification Telegram alors que les mails sont triés, `notification impossible` dans les journaux | kit 1.0.0 sur Hermes 1.0 (le jeton n'est pas vu par la plateforme mail) | mettre à jour le kit : `upload` puis `install` (rejouable, réglages gardés) |
+| `Outils hors périmètre actifs` | une mise à jour de Hermes a installé une extension par défaut | relancer `install` (rejouable) : il coupe ces outils et le prouve |
+| `Plateforme telegram fatal [telegram_auth_error …]` | jeton refusé par Telegram (révoqué, mal copié) | `secret telegram` à refaire par la personne |
 | bot muet | jeton révoqué, identifiant Telegram faux, gateway arrêtée | `secret telegram` à refaire par la personne, puis `test` |
 | `ConnectionRefused` / délai | proxy de sortie ou pare-feu qui bloque le port 993 | autoriser le serveur IMAP dans la liste blanche de la cellule |
 | mauvais classement | description de catégorie floue, dossier mal nommé | skill `reglages`, puis corrections par référence sur Telegram |
