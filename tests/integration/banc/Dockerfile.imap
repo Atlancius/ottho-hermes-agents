@@ -1,0 +1,5 @@
+FROM debian:12-slim
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends dovecot-imapd >/dev/null \
+ && rm -rf /var/lib/apt/lists/* && useradd -u 5000 -U -d /srv/mail -s /usr/sbin/nologin vmail && install -d -o vmail -g vmail /srv/mail
+COPY dovecot.conf /etc/dovecot/dovecot.conf
+CMD ["dovecot", "-F"]
