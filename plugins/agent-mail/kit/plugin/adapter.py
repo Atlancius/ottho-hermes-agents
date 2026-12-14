@@ -230,16 +230,18 @@ class MailInboxAdapter(BasePlatformAdapter):
         text = render_for_agent(ref, rec, body_chars=int(settings.config()["limits"]["body_chars"]))
         source = self.build_source(chat_id=f"mail:{ref}", chat_name=f"Mail {ref}", chat_type="dm",
                                    user_id=settings.WATCHER_USER, user_name="Boîte mail", message_id=ref)
+        # No ``metadata``: since Hermes 1.0 the gateway refuses any adapter metadata outside WhatsApp
+        # ("Native admission refused: invalid_params (metadata)") and the agent never runs. The ref travels in
+        # the chat id (``mail:<ref>``) and the message id, both kept by the admission envelope.
         event = MessageEvent(text=text, message_type=MessageType.TEXT, user_id=settings.WATCHER_USER,
                              user_name="Boîte mail", source=source, message_id=ref,
-                             channel_prompt=settings.mail_procedure(), allow_gateway_control=False,
-                             metadata={"mail_agent_ref": ref})
+                             channel_prompt=settings.mail_procedure(), allow_gateway_control=False)
         try:
             await self.handle_message(event)
         except Exception as exc:
             await self._fail(ref, f"dispatch impossible : {type(exc).__name__}: {exc}")
             return
-        if not event._gateway_accepted:
+        if getattr(event, "_gateway_accepted", True) is False:
             await self._fail(ref, "refusé par la gateway (autorisation ou file de session)")
 
     def _release(self, ref: str) -> bool:
@@ -261,13 +263,20 @@ class MailInboxAdapter(BasePlatformAdapter):
     def toolsets_for_source(self, source) -> Optional[list]:
         return [settings.TOOLSET]
 
+    @staticmethod
+    def _ref_of(event: MessageEvent) -> Optional[str]:
+        """Mail ref of a gateway event: chat id ``mail:<ref>``, else the message id (metadata is not kept)."""
+        chat_id = str(getattr(getattr(event, "source", None), "chat_id", "") or "")
+        ref = chat_id[5:] if chat_id.startswith("mail:") else str(getattr(event, "message_id", "") or "")
+        return ref if valid_ref(ref) else None
+
     async def on_processing_start(self, event: MessageEvent) -> None:
-        ref = (event.metadata or {}).get("mail_agent_ref")
-        if ref:
+        ref = self._ref_of(event)
+        if ref and ref in self._inflight:
             tools.store().update(ref, status="processing")
 
     async def on_processing_complete(self, event: MessageEvent, outcome: ProcessingOutcome) -> None:
-        ref = (event.metadata or {}).get("mail_agent_ref")
+        ref = self._ref_of(event)
         if not ref or not self._release(ref):
             return  # already settled by the watchdog
         store = tools.store()

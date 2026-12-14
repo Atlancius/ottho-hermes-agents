@@ -15,7 +15,7 @@ from typing import Any
 _NOREPLY = ("noreply", "no-reply", "no_reply", "donotreply", "do-not-reply", "mailer-daemon", "postmaster",
             "bounce", "notifications@", "notification@", "automated@", "auto-confirm", "auto-reply", "newsletter@")
 _AUTH_RE = re.compile(r"\b(dkim|spf|dmarc)\s*=\s*([a-z]+)", re.IGNORECASE)
-_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f​-‏‪-‮⁦-⁩﻿]")
+_CTRL_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
 _REPLY_PREFIX_RE = re.compile(r"^\s*(re|ré|aw|sv|antw)\s*:", re.IGNORECASE)
 UNTRUSTED_OPEN, UNTRUSTED_CLOSE = "<<<CONTENU_EXTERNE_NON_FIABLE>>>", "<<<FIN_CONTENU_EXTERNE>>>"
 

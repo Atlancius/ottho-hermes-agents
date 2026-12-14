@@ -7,6 +7,7 @@ Nothing here can send mail.
 
 from __future__ import annotations
 
+import sys
 import time
 from email import message_from_bytes
 from email.header import decode_header, make_header
@@ -39,17 +40,29 @@ def facts() -> Facts:
     return _facts
 
 
-def _surface() -> tuple[str, str]:
-    """(surface, chat_id). The gateway binds HERMES_SESSION_PLATFORM per session; a bare ``hermes chat`` binds nothing.
-    An empty surface counts as the operator CLI only outside a gateway process: inside one it stays unknown (refused)."""
+def _session_context_engaged() -> bool:
+    """Has this process ever bound a gateway session? Not part of Hermes' published plugin API: read from the
+    already imported module when it exists, and answered « yes » otherwise, so an unknown surface stays refused."""
+    probe = getattr(sys.modules.get("gateway.session_context"), "session_context_engaged", None)
     try:
-        from gateway.session_context import get_session_env, session_context_engaged
-        surface = get_session_env("HERMES_SESSION_PLATFORM", "") or get_session_env("HERMES_SESSION_SOURCE", "")
-        if not surface and not session_context_engaged():
-            surface = "cli"
-        return surface.strip().lower(), get_session_env("HERMES_SESSION_CHAT_ID", "")
+        return bool(probe()) if callable(probe) else True
+    except Exception:
+        return True
+
+
+def _surface() -> tuple[str, str]:
+    """(surface, chat_id). The gateway binds HERMES_SESSION_PLATFORM per session, the CLI binds HERMES_SESSION_SOURCE
+    (Hermes 1.0) ; an older bare ``hermes chat`` binds nothing. An empty surface counts as the operator CLI only
+    outside a gateway process: inside one it stays unknown (refused). Only ``get_session_env`` (published plugin API)
+    is imported: a private name that disappears can no longer refuse every tool."""
+    try:
+        from gateway.session_context import get_session_env
     except Exception:
         return "", ""
+    surface = get_session_env("HERMES_SESSION_PLATFORM", "") or get_session_env("HERMES_SESSION_SOURCE", "")
+    if not surface and not _session_context_engaged():
+        surface = "cli"
+    return str(surface).strip().lower(), get_session_env("HERMES_SESSION_CHAT_ID", "")
 
 
 def _authorize(ref: str, *, operator_only: bool = False) -> Optional[str]:
