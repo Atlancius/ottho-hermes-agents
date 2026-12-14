@@ -92,6 +92,9 @@ do_install() {
     c_ok "mail-agent.yaml créé en mode shadow (la boîte ne sera pas modifiée)"
   fi
   printf 'mail-watcher\n' | secret_set MAIL_INBOX_ALLOWED_USERS
+  # Canal d'accueil de la plateforme : sans lui, Hermes 1.0 envoie « No home channel is set… /sethome » dans chaque
+  # nouvelle session, donc à chaque mail. Ce qui y est livré part chez le propriétaire sur Telegram (adapter.send).
+  printf 'owner\n' | secret_set MAIL_INBOX_HOME_CHANNEL
 
   local spec extra
   extra="$(toolsets_outside "$ALLOWED_TOOLSETS" cli telegram | tr '\n' ' ')"
